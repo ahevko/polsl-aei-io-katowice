@@ -1,6 +1,15 @@
 // Klienci zasobów REST API – odpowiadają kontrolerom (handlerom) backendu.
 import type { HttpClient } from './httpClient'
-import type { Category, CostSummary, Currency, LoginResponse, Subscription, SubscriptionInput, User } from '../types'
+import type {
+  Category,
+  CostSummary,
+  Currency,
+  LoginResponse,
+  Payment,
+  Subscription,
+  SubscriptionInput,
+  User,
+} from '../types'
 
 export class AuthApi {
   private readonly http: HttpClient
@@ -59,5 +68,11 @@ export class AnalyticsApi {
   }
   summary() {
     return this.http.get<CostSummary>('/analytics/summary')
+  }
+  payments() {
+    return this.http.get<Payment[]>('/payments')
+  }
+  exportCsv() {
+    return this.http.download('/payments/export.csv', 'historia-platnosci.csv')
   }
 }

@@ -1,10 +1,11 @@
 import { useAuth } from '../auth/AuthContext'
 
-export type View = 'subscriptions' | 'summary'
+export type View = 'subscriptions' | 'summary' | 'history'
 
 const LINKS: { view: View; label: string }[] = [
   { view: 'subscriptions', label: 'Subskrypcje' },
   { view: 'summary', label: 'Podsumowanie' },
+  { view: 'history', label: 'Historia' },
 ]
 
 export function NavBar({ view, onNavigate }: { view: View; onNavigate: (v: View) => void }) {

@@ -5,6 +5,7 @@ import type { View } from './components/NavBar'
 import { LoginPage } from './pages/LoginPage'
 import { SubscriptionsPage } from './pages/SubscriptionsPage'
 import { SummaryPage } from './pages/SummaryPage'
+import { HistoryPage } from './pages/HistoryPage'
 
 export function App() {
   const { user, ready } = useAuth()
@@ -19,6 +20,7 @@ export function App() {
       <main className="container">
         {view === 'subscriptions' && <SubscriptionsPage />}
         {view === 'summary' && <SummaryPage />}
+        {view === 'history' && <HistoryPage />}
       </main>
     </>
   )
