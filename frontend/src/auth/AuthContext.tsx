@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { HttpClient } from '../api/httpClient'
-import { AnalyticsApi, AuthApi, SubscriptionApi } from '../api/services'
+import { AnalyticsApi, AuthApi, DevApi, SubscriptionApi } from '../api/services'
 import type { Currency, User } from '../types'
 
 const TOKEN_KEY = 'subskrypcje.token'
@@ -29,6 +29,7 @@ export interface Apis {
   auth: AuthApi
   subscriptions: SubscriptionApi
   analytics: AnalyticsApi
+  dev: DevApi
 }
 
 interface AuthState {
@@ -60,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       auth: new AuthApi(http),
       subscriptions: new SubscriptionApi(http),
       analytics: new AnalyticsApi(http),
+      dev: new DevApi(http),
     }
   }, [token, clearSession])
 

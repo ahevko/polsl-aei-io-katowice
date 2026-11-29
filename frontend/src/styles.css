@@ -117,6 +117,10 @@ tr.paused td { color: var(--muted); }
 
 /* Responsive Web Design (wymaganie użyteczności) */
 @media (max-width: 720px) {
+  .navbar { gap: 0.5rem; }
+  .nav-links { order: 3; width: 100%; flex: none; flex-wrap: nowrap; overflow-x: auto; }
+  .nav-user { margin-left: auto; }
+  .inline-form { flex-direction: column; }
   .form-grid { grid-template-columns: 1fr; }
   .form-grid h2, .span-2 { grid-column: span 1; }
   .stats { grid-template-columns: 1fr; }
@@ -130,3 +134,5 @@ tr.paused td { color: var(--muted); }
   .num { text-align: left; }
   .row-actions { justify-content: flex-end; }
 }
+
+td input { max-width: 150px; padding: 0.3rem 0.4rem; }

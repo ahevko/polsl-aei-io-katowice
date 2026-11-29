@@ -36,7 +36,8 @@ export function SubscriptionForm({ categories, initial, onSubmit, onCancel }: Pr
       setError({ field: 'amount', message: 'Podaj koszt większy od zera' })
       return
     }
-    if (categoryIds.length === 0) {
+    // przy dodawaniu kategoria jest obowiązkowa (include), przy edycji opcjonalna (extend)
+    if (!initial && categoryIds.length === 0) {
       setError({ field: 'categoryIds', message: 'Wybierz co najmniej jedną kategorię' })
       return
     }

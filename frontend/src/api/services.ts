@@ -4,11 +4,13 @@ import type {
   Category,
   CostSummary,
   Currency,
+  EmailMessage,
   LoginResponse,
   Payment,
   Subscription,
   SubscriptionInput,
   User,
+  WorkerReport,
 } from '../types'
 
 export class AuthApi {
@@ -72,7 +74,23 @@ export class AnalyticsApi {
   payments() {
     return this.http.get<Payment[]>('/payments')
   }
+  updatePayment(id: string, amount: number, date: string) {
+    return this.http.put<Payment>(`/payments/${id}`, { amount, date })
+  }
   exportCsv() {
     return this.http.download('/payments/export.csv', 'historia-platnosci.csv')
+  }
+}
+
+export class DevApi {
+  private readonly http: HttpClient
+  constructor(http: HttpClient) {
+    this.http = http
+  }
+  runWorker(date: string) {
+    return this.http.post<WorkerReport>(`/dev/worker/run?date=${encodeURIComponent(date)}`)
+  }
+  outbox() {
+    return this.http.get<EmailMessage[]>('/dev/outbox')
   }
 }

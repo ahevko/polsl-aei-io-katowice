@@ -6,6 +6,7 @@ import { LoginPage } from './pages/LoginPage'
 import { SubscriptionsPage } from './pages/SubscriptionsPage'
 import { SummaryPage } from './pages/SummaryPage'
 import { HistoryPage } from './pages/HistoryPage'
+import { NotificationsPage } from './pages/NotificationsPage'
 
 export function App() {
   const { user, ready } = useAuth()
@@ -21,6 +22,7 @@ export function App() {
         {view === 'subscriptions' && <SubscriptionsPage />}
         {view === 'summary' && <SummaryPage />}
         {view === 'history' && <HistoryPage />}
+        {view === 'notifications' && <NotificationsPage />}
       </main>
     </>
   )
