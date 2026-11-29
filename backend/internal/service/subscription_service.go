@@ -65,7 +65,8 @@ func (s *SubscriptionService) Create(ctx context.Context, userID string, in Subs
 	return sub, s.subs.Add(ctx, sub)
 }
 
-// Update – UC „Edytuj subskrypcję”.
+// Update – UC „Edytuj subskrypcję”. Wg MPU v2 „Przypisz kategorię” jest
+// tu rozszerzeniem (extend), więc jeśli nie podano kategorii – zostają stare.
 func (s *SubscriptionService) Update(ctx context.Context, userID, id string, in SubscriptionInput) (*domain.Subscription, error) {
 	sub, err := s.Get(ctx, userID, id)
 	if err != nil {
@@ -77,7 +78,9 @@ func (s *SubscriptionService) Update(ctx context.Context, userID, id string, in 
 	}
 	sub.Name, sub.Price, sub.Cycle = in.Name, price, cycle
 	sub.NextPaymentDate = domain.DateOnly(in.NextPaymentDate)
-	sub.CategoryIDs = append([]string(nil), in.CategoryIDs...)
+	if len(in.CategoryIDs) > 0 {
+		sub.CategoryIDs = append([]string(nil), in.CategoryIDs...)
+	}
 	if err := sub.Validate(); err != nil {
 		return nil, err
 	}

@@ -210,3 +210,40 @@ func TestDeleteRemovesHistoryAndCSVExport(t *testing.T) {
 		t.Errorf("po usunięciu subskrypcji historia powinna mieć 1 wpis, ma %d", len(entries))
 	}
 }
+
+func TestEditKeepsCategoriesWhenOmitted(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	s := f.add(t, "Netflix", 49, "PLN", "MONTHLY", today.AddDate(0, 0, 5))
+	got, err := f.subs.Update(ctx, f.user.ID, s.ID, SubscriptionInput{
+		Name: "Netflix Premium", Amount: 67, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: s.NextPaymentDate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.CategoryIDs) != 1 || got.CategoryIDs[0] != "streaming" || got.Name != "Netflix Premium" {
+		t.Errorf("edycja bez kategorii powinna zostawić stare: %+v", got)
+	}
+}
+
+func TestUpdatePayment(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.add(t, "Netflix", 49, "PLN", "MONTHLY", today)
+	_, _ = f.worker.RunOnce(ctx, today)
+	entries, _, _ := f.history.History(ctx, f.user.ID)
+	id := entries[0].Payment.ID
+	p, err := f.history.UpdatePayment(ctx, f.user.ID, id, 52.5, today.AddDate(0, 0, -1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Amount.Minor != 5250 || p.Amount.Currency != domain.PLN || !p.Date.Equal(today.AddDate(0, 0, -1)) {
+		t.Errorf("po edycji: %+v", p)
+	}
+	if _, err := f.history.UpdatePayment(ctx, f.user.ID, id, 0, today); !errors.Is(err, domain.ErrValidation) {
+		t.Errorf("kwota 0 powinna być odrzucona: %v", err)
+	}
+	other, _ := f.auth.Register(ctx, "obcy@example.com", "tajnehaslo")
+	if _, err := f.history.UpdatePayment(ctx, other.ID, id, 10, today); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("cudzy wpis: %v", err)
+	}
+}

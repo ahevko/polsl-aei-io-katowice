@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
@@ -46,6 +47,21 @@ func (s *PaymentHistoryService) History(ctx context.Context, userID string) ([]P
 		out = append(out, PaymentEntry{Payment: p, Converted: conv})
 	}
 	return out, u.BaseCurrency, nil
+}
+
+// UpdatePayment – UC „Edycja płatności”. Można edytować tylko własne wpisy.
+func (s *PaymentHistoryService) UpdatePayment(ctx context.Context, userID, id string, amount float64, date time.Time) (*domain.Payment, error) {
+	p, err := s.payments.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if p.UserID != userID {
+		return nil, domain.ErrNotFound
+	}
+	if err := p.Edit(amount, date); err != nil {
+		return nil, err
+	}
+	return p, s.payments.Update(ctx, p)
 }
 
 // ExportCSV zapisuje historię w formacie CSV (separator ';' i BOM UTF-8,

@@ -42,6 +42,8 @@ type CategoryRepository interface {
 type PaymentRepository interface {
 	Add(ctx context.Context, p *domain.Payment) error
 	ListByUser(ctx context.Context, userID string) ([]*domain.Payment, error)
+	GetByID(ctx context.Context, id string) (*domain.Payment, error)
+	Update(ctx context.Context, p *domain.Payment) error
 	DeleteBySubscription(ctx context.Context, subscriptionID string) error
 }
 

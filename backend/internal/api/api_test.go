@@ -140,6 +140,11 @@ func TestEndToEndFlow(t *testing.T) {
 	if len(pays) != 1 {
 		t.Fatalf("historia: %+v", pays)
 	}
+	var edited paymentDTO
+	if c := call(t, srv, "PUT", "/api/payments/"+pays[0].ID, tok, paymentUpdateRequest{Amount: 55, Date: next}, &edited); c != http.StatusOK || edited.Amount.Amount != 55 {
+		t.Errorf("edycja płatności: %d %+v", c, edited)
+	}
+
 	if c := call(t, srv, "DELETE", "/api/subscriptions/"+created.ID, tok, nil, nil); c != http.StatusNoContent {
 		t.Errorf("delete: %d", c)
 	}

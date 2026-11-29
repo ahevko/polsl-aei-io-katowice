@@ -41,6 +41,11 @@ func (r subscriptionRequest) toInput() (service.SubscriptionInput, error) {
 		Cycle: r.Cycle, NextPaymentDate: d, CategoryIDs: r.CategoryIDs}, nil
 }
 
+type paymentUpdateRequest struct {
+	Amount float64 `json:"amount"`
+	Date   string  `json:"date"`
+}
+
 type resumeRequest struct {
 	NextPaymentDate string `json:"nextPaymentDate"`
 }

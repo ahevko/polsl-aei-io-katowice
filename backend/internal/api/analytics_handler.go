@@ -48,6 +48,25 @@ func (h *AnalyticsHandler) Payments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (h *AnalyticsHandler) UpdatePayment(w http.ResponseWriter, r *http.Request) {
+	var req paymentUpdateRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	d, err := parseDate("date", req.Date)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	p, err := h.history.UpdatePayment(r.Context(), currentUser(r).ID, r.PathValue("id"), req.Amount, d)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toPaymentDTO(service.PaymentEntry{Payment: p, Converted: p.Amount}))
+}
+
 func (h *AnalyticsHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="historia-platnosci.csv"`)

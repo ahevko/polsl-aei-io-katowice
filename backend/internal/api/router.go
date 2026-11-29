@@ -65,6 +65,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("GET /api/analytics/summary", u(an.Summary))
 	mux.HandleFunc("GET /api/payments", u(an.Payments))
 	mux.HandleFunc("GET /api/payments/export.csv", u(an.ExportCSV))
+	mux.HandleFunc("PUT /api/payments/{id}", u(an.UpdatePayment))
 
 	if opt.EnableDev {
 		dev := &DevHandler{worker: d.Worker, email: d.Email}
