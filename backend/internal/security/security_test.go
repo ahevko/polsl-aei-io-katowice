@@ -10,7 +10,7 @@ func TestPBKDF2Hasher(t *testing.T) {
 	a, _ := h.Hash("haslo1234")
 	b, _ := h.Hash("haslo1234")
 	if a == b {
-		t.Error("ta sama wartość skrótu – sól nie działa")
+		t.Error("ta sama wartość skrótu - sól nie działa")
 	}
 	if !h.Verify("haslo1234", a) || h.Verify("haslo1235", a) || h.Verify("haslo1234", "zepsuty") {
 		t.Error("weryfikacja hasła działa niepoprawnie")

@@ -6,7 +6,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
-// SubscriptionHandler – kontroler UC zarządzania subskrypcjami.
+// SubscriptionHandler - kontroler UC zarządzania subskrypcjami.
 type SubscriptionHandler struct {
 	subs *service.SubscriptionService
 }

@@ -102,6 +102,7 @@ package "internal/domain  (Warstwa logiki biznesowej - model dziedzinowy)" #FFFF
     +Amount: Money
     +CreatedAt: time.Time
     +{static} NewPayment(s: *Subscription, now: time.Time): *Payment
+    +Edit(amount: float64, date: time.Time): error
   }
   class "Notification" as Notification <<entity>> {
     +ID: string

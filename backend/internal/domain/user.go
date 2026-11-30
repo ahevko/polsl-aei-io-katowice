@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Role – rola użytkownika w systemie (aktorzy z diagramu UC).
+// Role - rola użytkownika w systemie (aktorzy z diagramu UC).
 type Role string
 
 const (
@@ -14,7 +14,7 @@ const (
 	RoleAdmin Role = "ADMIN"
 )
 
-// User – konto użytkownika (WF-05).
+// User - konto użytkownika (WF-05).
 type User struct {
 	ID           string    `json:"id"`
 	Email        string    `json:"email"`
@@ -24,7 +24,7 @@ type User struct {
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
-// NormalizeEmail – login porównujemy bez względu na wielkość liter.
+// NormalizeEmail - login porównujemy bez względu na wielkość liter.
 func NormalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
 
 // ValidateEmail sprawdza format adresu e-mail.
@@ -36,7 +36,7 @@ func ValidateEmail(email string) error {
 	return nil
 }
 
-// ValidatePassword – minimalna polityka haseł prototypu.
+// ValidatePassword - minimalna polityka haseł prototypu.
 func ValidatePassword(pw string) error {
 	if len(pw) < 8 {
 		return invalid("password", "hasło musi mieć co najmniej 8 znaków")
@@ -60,7 +60,7 @@ func NewUser(email, passwordHash string, now time.Time) (*User, error) {
 	}, nil
 }
 
-// ChangeBaseCurrency – UC „Ustaw walutę domyślną”.
+// ChangeBaseCurrency - UC "Ustaw walutę domyślną".
 func (u *User) ChangeBaseCurrency(c Currency) error {
 	if !c.IsValid() {
 		return invalid("currency", "nieobsługiwana waluta")

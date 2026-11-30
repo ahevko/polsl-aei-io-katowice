@@ -8,7 +8,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 )
 
-// SubscriptionRepository – implementacja in-memory repozytorium subskrypcji.
+// SubscriptionRepository - implementacja in-memory repozytorium subskrypcji.
 type SubscriptionRepository struct{ store *Store }
 
 func NewSubscriptionRepository(s *Store) *SubscriptionRepository {

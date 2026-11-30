@@ -1,4 +1,4 @@
-// Demonstracja procesu w tle (aktor „Czas (harmonogram)”): ręczne uruchomienie
+// Demonstracja procesu w tle (aktor "Czas (harmonogram)"): ręczne uruchomienie
 // Workera dla wybranej daty oraz podgląd skrzynki symulatora e-mail.
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../auth/AuthContext'
@@ -34,7 +34,7 @@ export function NotificationsPage() {
         <h1>Powiadomienia</h1>
       </header>
       <div className="card">
-        <h2>Worker – rozliczanie cykli płatności</h2>
+        <h2>Worker - rozliczanie cykli płatności</h2>
         <p className="muted">
           W systemie Worker uruchamia się automatycznie (harmonogram). Na potrzeby demonstracji można go wywołać dla dowolnej daty: zapisze płatności
           przypadające do tego dnia i wyśle przypomnienia na 3 dni i 1 dzień przed terminem.

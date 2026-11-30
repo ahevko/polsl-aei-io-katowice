@@ -8,7 +8,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 )
 
-// CurrencyConverter – UC „Przelicz kwoty na walutę użytkownika”.
+// CurrencyConverter - UC "Przelicz kwoty na walutę użytkownika".
 // Korzysta z dowolnego RateProvider (w praktyce: CachedRateProvider).
 type CurrencyConverter struct {
 	rates currency.RateProvider

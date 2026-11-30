@@ -4,7 +4,7 @@ skinparam packageStyle rectangle
 skinparam shadowing false
 hide empty members
 
-package "internal/api  (Warstwa prezentacji – serwer)" #FFFFFF {
+package "internal/api  (Warstwa prezentacji - serwer)" #FFFFFF {
   class "Dependencies" as Dependencies {
     +Auth: *AuthService
     +Subscriptions: *SubscriptionService
@@ -70,6 +70,7 @@ package "internal/api  (Warstwa prezentacji – serwer)" #FFFFFF {
     -history: *PaymentHistoryService
     +Summary(w, r)
     +Payments(w, r)
+    +UpdatePayment(w, r)
     +ExportCSV(w, r)
   }
   class "DevHandler" as DevHandler <<kontroler (demo)>> {
@@ -106,8 +107,8 @@ package "internal/api  (Warstwa prezentacji – serwer)" #FFFFFF {
     +Amount: float64
     +Currency: string
   }
-  class "dto.go – pozostałe DTO" as dto_other <<DTO>> {
-    credentialsRequest, currencyRequest, resumeRequest
+  class "dto.go - pozostałe DTO" as dto_other <<DTO>> {
+    credentialsRequest, currencyRequest, resumeRequest, paymentUpdateRequest
     userDTO, loginResponse, summaryDTO, categoryCostDTO
     paymentDTO, workerReportDTO, errorDTO
     -{static} toUserDTO / toSubscriptionDTO / toSummaryDTO / toPaymentDTO(…)

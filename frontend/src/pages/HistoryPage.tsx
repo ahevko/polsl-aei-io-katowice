@@ -43,7 +43,7 @@ export function HistoryPage() {
       {error && <div className="error">{error}</div>}
       {items && items.length === 0 && (
         <div className="card empty">
-          Historia jest pusta. Wpisy dodaje automatycznie Worker w dniu płatności – możesz go uruchomić ręcznie w zakładce „Powiadomienia”.
+          Historia jest pusta. Wpisy dodaje automatycznie Worker w dniu płatności - możesz go uruchomić ręcznie w zakładce "Powiadomienia".
         </div>
       )}
       {items && items.length > 0 && (

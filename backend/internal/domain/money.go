@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Currency – kod waluty obsługiwanej przez system (WF-01, WF-03).
+// Currency - kod waluty obsługiwanej przez system (WF-01, WF-03).
 type Currency string
 
 const (
@@ -15,7 +15,7 @@ const (
 	USD Currency = "USD"
 )
 
-// SupportedCurrencies – słownik walut dostępnych w systemie.
+// SupportedCurrencies - słownik walut dostępnych w systemie.
 var SupportedCurrencies = []Currency{PLN, EUR, USD}
 
 // IsValid sprawdza, czy waluta należy do słownika.
@@ -37,7 +37,7 @@ func ParseCurrency(s string) (Currency, error) {
 	return c, nil
 }
 
-// Money – obiekt wartości: kwota w jednostkach podstawowych (grosze / centy),
+// Money - obiekt wartości: kwota w jednostkach podstawowych (grosze / centy),
 // dzięki czemu unikamy błędów zaokrągleń typu float.
 type Money struct {
 	Minor    int64    `json:"minor"`

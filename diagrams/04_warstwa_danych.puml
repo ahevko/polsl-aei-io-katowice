@@ -29,6 +29,8 @@ package "Warstwa dostępu do danych i integracji" #FFFFFF {
     interface "PaymentRepository" as PaymentRepository <<interface, Repozytorium>> {
       +Add(p: *Payment): error
       +ListByUser(userID: string): ([]*Payment, error)
+      +GetByID(id: string): (*Payment, error)
+      +Update(p: *Payment): error
       +DeleteBySubscription(subscriptionID: string): error
     }
     interface "NotificationRepository" as NotificationRepository <<interface, Repozytorium>> {
@@ -54,8 +56,8 @@ package "Warstwa dostępu do danych i integracji" #FFFFFF {
     }
     class "memory.PaymentRepository" as mPaymentRepository {
       -store: *Store
-      +Add / ListByUser(…)
-      +DeleteBySubscription(…)
+      +Add / ListByUser / GetByID(…)
+      +Update / DeleteBySubscription(…)
     }
     class "memory.NotificationRepository" as mNotificationRepository {
       -store: *Store
@@ -78,6 +80,56 @@ package "Warstwa dostępu do danych i integracji" #FFFFFF {
       +Notifications: map[string]Notification
     }
   }
+  package "internal/currency" #D3EED9 {
+    interface "RateProvider" as RateProvider {
+      +CurrentRates(): (RateTable, error)
+    }
+    class "RateTable" as RateTable {
+      +Rates: map[Currency]float64
+      +FetchedAt: time.Time
+      +Source: string
+      +PLNPer(c: Currency): (float64, error)
+    }
+    class "CachedRateProvider" as CachedRateProvider <<Pełnomocnik (Proxy)>> {
+      -inner: RateProvider
+      -ttl: time.Duration
+      -now: func() time.Time
+      -mu: sync.Mutex
+      -cached: *RateTable
+      -expires: time.Time
+      +{static} NewCachedRateProvider(inner: RateProvider, ttl): *CachedRateProvider
+      +CurrentRates(): (RateTable, error)
+      +Invalidate()
+    }
+    class "ExchangeAPISimulator" as ExchangeAPISimulator <<symulator systemu zewnętrznego>> {
+      -reference: map[Currency]float64
+      -latency: time.Duration
+      -calls: atomic.Int64
+      +{static} NewExchangeAPISimulator(latency): *ExchangeAPISimulator
+      +CurrentRates(): (RateTable, error)
+      +Calls(): int64
+    }
+  }
+  package "internal/notify" #D3EED9 {
+    interface "Notifier" as Notifier <<interface, Port>> {
+      +Send(m: Message): error
+    }
+    class "Message" as Message {
+      +To: string
+      +Subject: string
+      +Body: string
+      +SentAt: time.Time
+    }
+    class "EmailSimulator" as EmailSimulator <<Adapter - symulator e-mail>> {
+      -mu: sync.Mutex
+      -outbox: []Message
+      -capacity: int
+      -logger: *log.Logger
+      +{static} NewEmailSimulator(logger, capacity: int): *EmailSimulator
+      +Send(m: Message): error
+      +Outbox(): []Message
+    }
+  }
 }
 
 mUserRepository ..|> UserRepository
@@ -91,5 +143,11 @@ mCategoryRepository o-- "1" Store
 mPaymentRepository o-- "1" Store
 mNotificationRepository o-- "1" Store
 Store *-- "1" snapshot : data
+ExchangeAPISimulator ..|> RateProvider
+CachedRateProvider ..|> RateProvider
+CachedRateProvider o-- "1" RateProvider : inner
+CachedRateProvider --> "0..1" RateTable : cached
+EmailSimulator ..|> Notifier
+EmailSimulator *-- "0..*" Message : outbox
 
 @enduml

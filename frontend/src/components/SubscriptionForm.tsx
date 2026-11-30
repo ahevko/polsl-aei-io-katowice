@@ -1,4 +1,4 @@
-// Formularz dodawania/edycji subskrypcji – jeden ekran (wymaganie użyteczności:
+// Formularz dodawania/edycji subskrypcji - jeden ekran (wymaganie użyteczności:
 // dodanie subskrypcji w maksymalnie dwóch ekranach formularza).
 import { useState } from 'react'
 import type { FormEvent } from 'react'

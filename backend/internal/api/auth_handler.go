@@ -7,7 +7,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
-// AuthHandler – kontroler UC konta użytkownika.
+// AuthHandler - kontroler UC konta użytkownika.
 type AuthHandler struct {
 	auth *service.AuthService
 }

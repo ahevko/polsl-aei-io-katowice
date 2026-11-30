@@ -6,7 +6,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 )
 
-// UserRepository – implementacja in-memory repozytorium użytkowników.
+// UserRepository - implementacja in-memory repozytorium użytkowników.
 type UserRepository struct{ store *Store }
 
 func NewUserRepository(s *Store) *UserRepository { return &UserRepository{store: s} }

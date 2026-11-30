@@ -6,7 +6,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
-// CategoryHandler – udostępnia słownik kategorii.
+// CategoryHandler - udostępnia słownik kategorii.
 type CategoryHandler struct {
 	categories *service.CategoryService
 }
@@ -20,7 +20,7 @@ func (h *CategoryHandler) List(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cs)
 }
 
-// AnalyticsHandler – kontroler UC analizy wydatków i historii płatności.
+// AnalyticsHandler - kontroler UC analizy wydatków i historii płatności.
 type AnalyticsHandler struct {
 	analytics *service.AnalyticsService
 	history   *service.PaymentHistoryService

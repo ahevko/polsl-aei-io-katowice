@@ -1,4 +1,4 @@
-// Package service – warstwa logiki biznesowej. Serwisy realizują przypadki
+// Package service - warstwa logiki biznesowej. Serwisy realizują przypadki
 // użycia, korzystając z modelu domenowego i kontraktów repozytoriów.
 package service
 
@@ -11,7 +11,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
 )
 
-// AuthService – UC: Zarejestruj konto, Zaloguj się, Wyloguj się,
+// AuthService - UC: Zarejestruj konto, Zaloguj się, Wyloguj się,
 // Ustaw walutę domyślną (WF-05).
 type AuthService struct {
 	users    repository.UserRepository
@@ -20,7 +20,7 @@ type AuthService struct {
 	clock    Clock
 }
 
-// NewAuthService – wstrzykiwanie zależności przez konstruktor.
+// NewAuthService - wstrzykiwanie zależności przez konstruktor.
 func NewAuthService(users repository.UserRepository, hasher security.PasswordHasher, sessions *security.SessionStore, clock Clock) *AuthService {
 	return &AuthService{users: users, hasher: hasher, sessions: sessions, clock: clock}
 }
@@ -28,7 +28,7 @@ func NewAuthService(users repository.UserRepository, hasher security.PasswordHas
 // Register tworzy konto; zajęty e-mail jest odrzucany (ErrConflict).
 func (s *AuthService) Register(ctx context.Context, email, password string) (*domain.User, error) {
 	email = domain.NormalizeEmail(email)
-	if err := domain.ValidateEmail(email); err != nil { // UC „Waliduj dane konta”
+	if err := domain.ValidateEmail(email); err != nil { // UC "Waliduj dane konta"
 		return nil, err
 	}
 	if err := domain.ValidatePassword(password); err != nil {
@@ -83,7 +83,7 @@ func (s *AuthService) Authenticate(ctx context.Context, token string) (*domain.U
 	return u, nil
 }
 
-// SetBaseCurrency – UC „Ustaw walutę domyślną”.
+// SetBaseCurrency - UC "Ustaw walutę domyślną".
 func (s *AuthService) SetBaseCurrency(ctx context.Context, userID string, c domain.Currency) (*domain.User, error) {
 	u, err := s.users.GetByID(ctx, userID)
 	if err != nil {

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// SubscriptionStatus – status subskrypcji (słownik: "aktywna" / "wstrzymana").
+// SubscriptionStatus - status subskrypcji (słownik: "aktywna" / "wstrzymana").
 type SubscriptionStatus string
 
 const (
@@ -13,7 +13,7 @@ const (
 	StatusPaused SubscriptionStatus = "PAUSED"
 )
 
-// Subscription – główna encja systemu (WF-01).
+// Subscription - główna encja systemu (WF-01).
 type Subscription struct {
 	ID              string             `json:"id"`
 	UserID          string             `json:"userId"`
@@ -71,7 +71,7 @@ func (s *Subscription) Validate() error {
 	return nil
 }
 
-// IsActive – czy subskrypcja generuje płatności i powiadomienia.
+// IsActive - czy subskrypcja generuje płatności i powiadomienia.
 func (s *Subscription) IsActive() bool { return s.Status == StatusActive }
 
 // Pause wstrzymuje aktywną subskrypcję (WF-01).
@@ -96,13 +96,13 @@ func (s *Subscription) Resume(next time.Time) error {
 	return nil
 }
 
-// IsDue – czy w danym dniu przypada (lub minęła) płatność.
+// IsDue - czy w danym dniu przypada (lub minęła) płatność.
 func (s *Subscription) IsDue(day time.Time) bool {
 	return s.IsActive() && !s.NextPaymentDate.After(DateOnly(day))
 }
 
 // AdvanceBillingDate przesuwa datę następnej płatności o jeden cykl
-// (UC „Wylicz datę następnej płatności”).
+// (UC "Wylicz datę następnej płatności").
 func (s *Subscription) AdvanceBillingDate() error {
 	st, err := StrategyFor(s.Cycle)
 	if err != nil {
@@ -124,7 +124,7 @@ func (s *Subscription) RollForwardTo(day time.Time) error {
 	return nil
 }
 
-// MonthlyCost – koszt znormalizowany do jednego miesiąca.
+// MonthlyCost - koszt znormalizowany do jednego miesiąca.
 func (s *Subscription) MonthlyCost() (Money, error) {
 	st, err := StrategyFor(s.Cycle)
 	if err != nil {
@@ -133,7 +133,7 @@ func (s *Subscription) MonthlyCost() (Money, error) {
 	return s.Price.MulRatio(st.PaymentsPerYear(), 12), nil
 }
 
-// YearlyCost – koszt w skali roku.
+// YearlyCost - koszt w skali roku.
 func (s *Subscription) YearlyCost() (Money, error) {
 	st, err := StrategyFor(s.Cycle)
 	if err != nil {

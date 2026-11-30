@@ -19,7 +19,7 @@ import (
 )
 
 // Test integracyjny: pełny przepływ przez wszystkie warstwy
-// (HTTP → handler → serwis → repozytorium in-memory).
+// (HTTP -> handler -> serwis -> repozytorium in-memory).
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	store, _ := memory.NewStore("")

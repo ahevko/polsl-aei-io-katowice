@@ -1,4 +1,4 @@
-// Package notify – integracja z zewnętrznym systemem powiadomień.
+// Package notify - integracja z zewnętrznym systemem powiadomień.
 package notify
 
 import (
@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Message – wiadomość wysyłana do użytkownika.
+// Message - wiadomość wysyłana do użytkownika.
 type Message struct {
 	To      string    `json:"to"`
 	Subject string    `json:"subject"`
@@ -16,14 +16,14 @@ type Message struct {
 	SentAt  time.Time `json:"sentAt"`
 }
 
-// Notifier – kontrakt kanału powiadomień (e-mail, w przyszłości push).
+// Notifier - kontrakt kanału powiadomień (e-mail, w przyszłości push).
 // Serwisy zależą od interfejsu, więc symulator można zastąpić prawdziwym
 // klientem SMTP bez zmian w logice biznesowej.
 type Notifier interface {
 	Send(ctx context.Context, m Message) error
 }
 
-// EmailSimulator – SYMULATOR serwisu e-mail: zamiast wysyłać wiadomość,
+// EmailSimulator - SYMULATOR serwisu e-mail: zamiast wysyłać wiadomość,
 // zapisuje ją do logu i do skrzynki nadawczej w pamięci (podgląd w UI).
 type EmailSimulator struct {
 	mu       sync.Mutex

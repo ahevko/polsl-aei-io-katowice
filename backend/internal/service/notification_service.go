@@ -10,7 +10,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
 )
 
-// NotificationService – UC „Wyślij przypomnienie o płatności” (WF-02).
+// NotificationService - UC "Wyślij przypomnienie o płatności" (WF-02).
 type NotificationService struct {
 	subs          repository.SubscriptionRepository
 	users         repository.UserRepository
@@ -52,8 +52,8 @@ func (s *NotificationService) SendReminders(ctx context.Context, today time.Time
 			}
 			msg := notify.Message{
 				To:      u.Email,
-				Subject: fmt.Sprintf("Przypomnienie: %s – płatność za %d %s", sub.Name, days, dniLabel(days)),
-				Body: fmt.Sprintf("Dnia %s zostanie pobrana opłata %s za subskrypcję „%s”.",
+				Subject: fmt.Sprintf("Przypomnienie: %s - płatność za %d %s", sub.Name, days, dniLabel(days)),
+				Body: fmt.Sprintf("Dnia %s zostanie pobrana opłata %s za subskrypcję \"%s\".",
 					sub.NextPaymentDate.Format("02.01.2006"), sub.Price, sub.Name),
 			}
 			if err := s.notifier.Send(ctx, msg); err != nil {

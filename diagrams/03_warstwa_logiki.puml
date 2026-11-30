@@ -44,6 +44,65 @@ package "Warstwa logiki biznesowej" #FFFFFF {
       +List(): ([]Category, error)
       +EnsureDefaults(): error
     }
+    class "AnalyticsService" as AnalyticsService <<Service Layer>> {
+      -subs: SubscriptionRepository
+      -users: UserRepository
+      -categories: CategoryRepository
+      -converter: *CurrencyConverter
+      +Summary(userID: string): (*CostSummary, error)
+    }
+    class "CostSummary" as CostSummary {
+      +BaseCurrency: Currency
+      +MonthlyTotal: Money
+      +YearlyTotal: Money
+      +ActiveSubscriptions: int
+      +PausedSubscriptions: int
+      +ByCategory: []CategoryCost
+    }
+    class "CategoryCost" as CategoryCost {
+      +CategoryID: string
+      +CategoryName: string
+      +Monthly: Money
+    }
+    class "PaymentHistoryService" as PaymentHistoryService <<Service Layer>> {
+      -payments: PaymentRepository
+      -users: UserRepository
+      -converter: *CurrencyConverter
+      +History(userID: string): ([]PaymentEntry, Currency, error)
+      +UpdatePayment(userID, id: string, amount: float64, date: time.Time): (*Payment, error)
+      +ExportCSV(userID: string, w: io.Writer): error
+    }
+    class "PaymentEntry" as PaymentEntry {
+      +Payment: *Payment
+      +Converted: Money
+    }
+    class "CurrencyConverter" as CurrencyConverter {
+      -rates: RateProvider
+      +Convert(m: Money, to: Currency): (Money, error)
+    }
+    class "NotificationService" as NotificationService <<Service Layer>> {
+      -subs: SubscriptionRepository
+      -users: UserRepository
+      -notifications: NotificationRepository
+      -notifier: Notifier
+      -reminderDays: []int
+      -clock: Clock
+      +SendReminders(today: time.Time): (int, error)
+    }
+    class "BillingWorker" as BillingWorker <<Worker (proces w tle)>> {
+      -subs: SubscriptionRepository
+      -payments: PaymentRepository
+      -notifications: *NotificationService
+      -clock: Clock
+      -logger: *log.Logger
+      +RunOnce(day: time.Time): (WorkerReport, error)
+      +Start(interval: time.Duration)
+    }
+    class "WorkerReport" as WorkerReport {
+      +Day: time.Time
+      +PaymentsRecorded: int
+      +RemindersSent: int
+    }
     interface "Clock" as Clock {
       +Now(): time.Time
     }
@@ -89,4 +148,12 @@ SessionStore *-- "0..*" session : sessions
 AuthService --> "1" PasswordHasher : hasher
 AuthService --> "1" SessionStore : sessions
 SubscriptionService ..> SubscriptionInput : «use»
+AnalyticsService o-- "1" CurrencyConverter : converter
+PaymentHistoryService o-- "1" CurrencyConverter : converter
+AnalyticsService ..> CostSummary : «create»
+CostSummary *-- "0..*" CategoryCost : ByCategory
+PaymentHistoryService ..> PaymentEntry : «create»
+BillingWorker o-- "1" NotificationService : notifications
+BillingWorker ..> WorkerReport : «create»
+BillingWorker --> "1" Clock : clock
 @enduml

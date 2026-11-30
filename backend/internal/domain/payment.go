@@ -4,7 +4,7 @@ import (
 	"time"
 )
 
-// Payment – wpis w historii płatności, tworzony przez Workera (WF-06).
+// Payment - wpis w historii płatności, tworzony przez Workera (WF-06).
 type Payment struct {
 	ID               string    `json:"id"`
 	UserID           string    `json:"userId"`
@@ -15,7 +15,7 @@ type Payment struct {
 	CreatedAt        time.Time `json:"createdAt"`
 }
 
-// Edit – UC „Edycja płatności” (extend do „Przeglądaj historię płatności”):
+// Edit - UC "Edycja płatności" (extend do "Przeglądaj historię płatności"):
 // użytkownik może poprawić kwotę i datę wpisu, np. gdy faktycznie zapłacił
 // inną kwotę. Waluta zostaje taka jak w subskrypcji.
 func (p *Payment) Edit(amount float64, date time.Time) error {

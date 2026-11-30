@@ -10,7 +10,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
-// Dependencies – serwisy warstwy logiki wstrzykiwane do warstwy prezentacji.
+// Dependencies - serwisy warstwy logiki wstrzykiwane do warstwy prezentacji.
 type Dependencies struct {
 	Auth          *service.AuthService
 	Subscriptions *service.SubscriptionService
@@ -22,14 +22,14 @@ type Dependencies struct {
 	Logger        *log.Logger
 }
 
-// Options – konfiguracja routera.
+// Options - konfiguracja routera.
 type Options struct {
 	StaticDir  string // zbudowany frontend (frontend/dist); "" = brak
 	CORSOrigin string // np. http://localhost:5173 dla `npm run dev`
 	EnableDev  bool   // endpointy demonstracyjne /api/dev/*
 }
 
-// NewRouter – FASADA warstwy prezentacji: rejestruje wszystkie trasy REST API
+// NewRouter - FASADA warstwy prezentacji: rejestruje wszystkie trasy REST API
 // i zwraca jeden http.Handler opakowany łańcuchem middleware.
 func NewRouter(d Dependencies, opt Options) http.Handler {
 	authMW := NewAuthMiddleware(d.Auth)
@@ -44,14 +44,14 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	// Konto (diagram „Uwierzytelnianie i konto użytkownika”)
+	// Konto (diagram "Uwierzytelnianie i konto użytkownika")
 	mux.HandleFunc("POST /api/auth/register", auth.Register)
 	mux.HandleFunc("POST /api/auth/login", auth.Login)
 	mux.HandleFunc("POST /api/auth/logout", u(auth.Logout))
 	mux.HandleFunc("GET /api/me", u(auth.Me))
 	mux.HandleFunc("PUT /api/me/currency", u(auth.SetCurrency))
 
-	// Subskrypcje (diagram „Zarządzanie subskrypcjami”)
+	// Subskrypcje (diagram "Zarządzanie subskrypcjami")
 	mux.HandleFunc("GET /api/categories", u(cats.List))
 	mux.HandleFunc("GET /api/subscriptions", u(subs.List))
 	mux.HandleFunc("POST /api/subscriptions", u(subs.Create))
@@ -61,7 +61,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("POST /api/subscriptions/{id}/pause", u(subs.Pause))
 	mux.HandleFunc("POST /api/subscriptions/{id}/resume", u(subs.Resume))
 
-	// Analiza (diagram „Analiza wydatków i historia płatności”)
+	// Analiza (diagram "Analiza wydatków i historia płatności")
 	mux.HandleFunc("GET /api/analytics/summary", u(an.Summary))
 	mux.HandleFunc("GET /api/payments", u(an.Payments))
 	mux.HandleFunc("GET /api/payments/export.csv", u(an.ExportCSV))
@@ -80,7 +80,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	return Chain(mux, Recover(d.Logger), Logging(d.Logger), CORS(opt.CORSOrigin))
 }
 
-// spaHandler serwuje pliki frontendu; nieznane ścieżki → index.html (SPA).
+// spaHandler serwuje pliki frontendu; nieznane ścieżki -> index.html (SPA).
 func spaHandler(dir string) http.Handler {
 	fs := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

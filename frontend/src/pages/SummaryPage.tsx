@@ -1,5 +1,5 @@
 // UC: Przeglądaj podsumowanie kosztów, Ustaw walutę domyślną,
-// Grupuj wydatki według kategorii (wykres słupkowy – wersja uproszczona P1).
+// Grupuj wydatki według kategorii (wykres słupkowy - wersja uproszczona P1).
 import { useEffect, useState } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { CategoryBars } from '../components/CategoryBars'

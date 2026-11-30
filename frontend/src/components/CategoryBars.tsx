@@ -1,4 +1,4 @@
-// Prosty wykres słupkowy (CSS) – w prototypie #2 zastąpiony biblioteką wykresów.
+// Prosty wykres słupkowy (CSS) - w prototypie #2 zastąpiony biblioteką wykresów.
 import { formatMoney } from '../types'
 import type { CategoryCost } from '../types'
 

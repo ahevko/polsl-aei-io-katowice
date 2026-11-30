@@ -9,15 +9,15 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
 )
 
-// WorkerReport – wynik jednego przebiegu Workera.
+// WorkerReport - wynik jednego przebiegu Workera.
 type WorkerReport struct {
 	Day              time.Time
 	PaymentsRecorded int
 	RemindersSent    int
 }
 
-// BillingWorker – proces w tle (aktor „Czas (harmonogram)”):
-// UC „Rozlicz cykl płatności” (include: Zapisz płatność w historii,
+// BillingWorker - proces w tle (aktor "Czas (harmonogram)"):
+// UC "Rozlicz cykl płatności" (include: Zapisz płatność w historii,
 // Wylicz datę następnej płatności) oraz wyzwolenie przypomnień.
 type BillingWorker struct {
 	subs          repository.SubscriptionRepository

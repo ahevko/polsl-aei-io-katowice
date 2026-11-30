@@ -166,7 +166,7 @@ func TestWorkerSettlesPaymentsAndSendsReminders(t *testing.T) {
 	if got.NextPaymentDate.Format("2006-01-02") != "2026-11-24" {
 		t.Errorf("następna płatność weekly = %s", got.NextPaymentDate)
 	}
-	// Worker nie działał przez 3 tygodnie – nadrabia zaległe cykle.
+	// Worker nie działał przez 3 tygodnie - nadrabia zaległe cykle.
 	rep, _ = f.worker.RunOnce(ctx, today.AddDate(0, 0, 21))
 	if rep.PaymentsRecorded != 4 { // 3x Duolingo + 1x Netflix
 		t.Errorf("nadrabianie: %+v", rep)

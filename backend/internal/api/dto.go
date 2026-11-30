@@ -1,5 +1,5 @@
-// Package api – warstwa prezentacji po stronie serwera: REST API (JSON)
-// wywoływane przez aplikację SPA (React). Odpowiada za mapowanie HTTP ↔
+// Package api - warstwa prezentacji po stronie serwera: REST API (JSON)
+// wywoływane przez aplikację SPA (React). Odpowiada za mapowanie HTTP <->
 // serwisy oraz za konwersję modelu domenowego na obiekty DTO.
 package api
 

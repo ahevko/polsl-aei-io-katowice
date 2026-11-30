@@ -1,4 +1,4 @@
-// Punkt wejścia serwera – KORZEŃ KOMPOZYCJI (Composition Root):
+// Punkt wejścia serwera - KORZEŃ KOMPOZYCJI (Composition Root):
 // tu i tylko tu tworzone są konkretne implementacje i wstrzykiwane do
 // kolejnych warstw (Dependency Injection przez konstruktory).
 package main

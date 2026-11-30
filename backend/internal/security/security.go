@@ -1,4 +1,4 @@
-// Package security – haszowanie haseł i sesje użytkowników.
+// Package security - haszowanie haseł i sesje użytkowników.
 package security
 
 import (
@@ -15,14 +15,14 @@ import (
 	"time"
 )
 
-// PasswordHasher – kontrakt jednokierunkowego haszowania haseł (wymaganie
+// PasswordHasher - kontrakt jednokierunkowego haszowania haseł (wymaganie
 // pozafunkcjonalne: bezpieczeństwo).
 type PasswordHasher interface {
 	Hash(password string) (string, error)
 	Verify(password, encoded string) bool
 }
 
-// PBKDF2Hasher – PBKDF2-HMAC-SHA256 z unikatową solą (biblioteka standardowa Go).
+// PBKDF2Hasher - PBKDF2-HMAC-SHA256 z unikatową solą (biblioteka standardowa Go).
 // Format: pbkdf2-sha256$<iteracje>$<sól b64>$<skrót b64>
 type PBKDF2Hasher struct {
 	Iterations int
@@ -30,7 +30,7 @@ type PBKDF2Hasher struct {
 	KeyLen     int
 }
 
-// NewPBKDF2Hasher – parametry zgodne z zaleceniami OWASP dla SHA-256.
+// NewPBKDF2Hasher - parametry zgodne z zaleceniami OWASP dla SHA-256.
 func NewPBKDF2Hasher() *PBKDF2Hasher {
 	return &PBKDF2Hasher{Iterations: 600_000, SaltLen: 16, KeyLen: 32}
 }
@@ -70,7 +70,7 @@ func (h *PBKDF2Hasher) Verify(password, encoded string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
-// SessionStore – sesje logowania (token okaziciela → identyfikator użytkownika),
+// SessionStore - sesje logowania (token okaziciela -> identyfikator użytkownika),
 // przechowywane w pamięci z czasem wygaśnięcia.
 type SessionStore struct {
 	mu       sync.Mutex

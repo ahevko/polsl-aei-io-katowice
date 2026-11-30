@@ -11,7 +11,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
-// Middleware – wzorzec ŁAŃCUCH ZOBOWIĄZAŃ / DEKORATOR: każde ogniwo
+// Middleware - wzorzec ŁAŃCUCH ZOBOWIĄZAŃ / DEKORATOR: każde ogniwo
 // opakowuje kolejny http.Handler i może przerwać przetwarzanie żądania.
 type Middleware func(http.Handler) http.Handler
 
@@ -84,7 +84,7 @@ type ctxKey int
 
 const userKey ctxKey = 1
 
-// AuthMiddleware – wymaga ważnego tokenu sesji (nagłówek Authorization: Bearer).
+// AuthMiddleware - wymaga ważnego tokenu sesji (nagłówek Authorization: Bearer).
 type AuthMiddleware struct {
 	auth *service.AuthService
 }

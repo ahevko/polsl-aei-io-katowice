@@ -8,8 +8,8 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
-// DevHandler – narzędzia demonstracyjne prototypu: ręczne uruchomienie
-// Workera dla wybranej daty („przesunięcie czasu”) i podgląd skrzynki
+// DevHandler - narzędzia demonstracyjne prototypu: ręczne uruchomienie
+// Workera dla wybranej daty ("przesunięcie czasu") i podgląd skrzynki
 // symulatora e-mail. Wyłączane flagą -dev=false.
 type DevHandler struct {
 	worker *service.BillingWorker

@@ -6,7 +6,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 )
 
-// NotificationRepository – implementacja in-memory rejestru przypomnień.
+// NotificationRepository - implementacja in-memory rejestru przypomnień.
 type NotificationRepository struct{ store *Store }
 
 func NewNotificationRepository(s *Store) *NotificationRepository {

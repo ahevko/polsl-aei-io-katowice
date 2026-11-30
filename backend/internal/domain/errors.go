@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// Błędy dziedzinowe – warstwa prezentacji mapuje je na kody HTTP.
+// Błędy dziedzinowe - warstwa prezentacji mapuje je na kody HTTP.
 var (
 	ErrNotFound     = errors.New("nie znaleziono zasobu")
 	ErrValidation   = errors.New("błąd walidacji")

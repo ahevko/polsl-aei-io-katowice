@@ -1,5 +1,5 @@
-// Package memory – implementacja repozytoriów w pamięci operacyjnej
-// z opcjonalnym zapisem migawki do pliku JSON (uproszczona „baza danych”
+// Package memory - implementacja repozytoriów w pamięci operacyjnej
+// z opcjonalnym zapisem migawki do pliku JSON (uproszczona "baza danych"
 // prototypu #1).
 package memory
 
@@ -14,7 +14,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 )
 
-// snapshot – całość danych zapisywana do pliku.
+// snapshot - całość danych zapisywana do pliku.
 type snapshot struct {
 	Users         map[string]domain.User         `json:"users"`
 	Subscriptions map[string]domain.Subscription `json:"subscriptions"`
@@ -23,7 +23,7 @@ type snapshot struct {
 	Notifications map[string]domain.Notification `json:"notifications"`
 }
 
-// Store – współdzielony magazyn danych wszystkich repozytoriów in-memory.
+// Store - współdzielony magazyn danych wszystkich repozytoriów in-memory.
 // Dostęp chroniony muteksem (Worker działa równolegle z obsługą żądań HTTP).
 type Store struct {
 	mu       sync.RWMutex

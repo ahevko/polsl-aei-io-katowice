@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Notification – zapis wysłanego przypomnienia (zapobiega duplikatom, WF-02).
+// Notification - zapis wysłanego przypomnienia (zapobiega duplikatom, WF-02).
 type Notification struct {
 	ID             string    `json:"id"`
 	UserID         string    `json:"userId"`
@@ -16,7 +16,7 @@ type Notification struct {
 	SentAt         time.Time `json:"sentAt"`
 }
 
-// Key – klucz unikalności przypomnienia.
+// Key - klucz unikalności przypomnienia.
 func (n Notification) Key() string {
 	return NotificationKey(n.SubscriptionID, n.PaymentDate, n.DaysBefore)
 }

@@ -4,7 +4,7 @@ skinparam packageStyle rectangle
 skinparam shadowing false
 hide empty members
 
-package "frontend/src  (SPA – React 19 + TypeScript + Vite)" #FFFFFF {
+package "frontend/src  (SPA - React 19 + TypeScript + Vite)" #FFFFFF {
   package "pages / components" #E0D8FA {
     class "App" as App <<komponent React>> {
       -view: View  (useState)
@@ -30,6 +30,15 @@ package "frontend/src  (SPA – React 19 + TypeScript + Vite)" #FFFFFF {
     }
     class "HistoryPage" as HistoryPage <<komponent React>> {
       -items: Payment[] | null
+      -editing: {id, amount, date} | null
+      -reload()
+      -saveEdit()
+    }
+    class "NotificationsPage" as NotificationsPage <<komponent React>> {
+      -date: string
+      -report: WorkerReport | null
+      -outbox: EmailMessage[]
+      -runWorker()
     }
     class "SubscriptionForm" as SubscriptionForm <<komponent React>> {
       +props: { categories, initial?, onSubmit, onCancel }
@@ -64,6 +73,7 @@ package "frontend/src  (SPA – React 19 + TypeScript + Vite)" #FFFFFF {
       +auth: AuthApi
       +subscriptions: SubscriptionApi
       +analytics: AnalyticsApi
+      +dev: DevApi
     }
   }
   package "api" #E0D8FA {
@@ -104,7 +114,13 @@ package "frontend/src  (SPA – React 19 + TypeScript + Vite)" #FFFFFF {
       -http: HttpClient
       +summary(): Promise<CostSummary>
       +payments(): Promise<Payment[]>
+      +updatePayment(id, amount, date): Promise<Payment>
       +exportCsv(): Promise<void>
+    }
+    class "DevApi" as DevApi {
+      -http: HttpClient
+      +runWorker(date): Promise<WorkerReport>
+      +outbox(): Promise<EmailMessage[]>
     }
   }
   package "types.ts" #E0D8FA {
@@ -124,6 +140,7 @@ App *-- "0..1" LoginPage
 App *-- "0..1" SubscriptionsPage
 App *-- "0..1" SummaryPage
 App *-- "0..1" HistoryPage
+App *-- "0..1" NotificationsPage
 SubscriptionsPage *-- "0..1" SubscriptionForm
 SubscriptionsPage *-- "1" SubscriptionTable
 SummaryPage *-- "1" CategoryBars
@@ -132,9 +149,11 @@ AuthProvider *-- "1" Apis : api
 Apis --> AuthApi
 Apis --> SubscriptionApi
 Apis --> AnalyticsApi
+Apis --> DevApi
 AuthApi o-- "1" HttpClient : http
 SubscriptionApi o-- "1" HttpClient : http
 AnalyticsApi o-- "1" HttpClient : http
+DevApi o-- "1" HttpClient : http
 HttpClient ..> ApiError : «throw»
 SubscriptionsPage ..> AuthState : useAuth()
 App ..> AuthState : useAuth()

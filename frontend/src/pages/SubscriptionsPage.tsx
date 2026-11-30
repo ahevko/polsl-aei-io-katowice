@@ -73,7 +73,7 @@ export function SubscriptionsPage() {
         onPause={(s) => run(() => api.subscriptions.pause(s.id))}
         onResume={(s, date) => run(() => api.subscriptions.resume(s.id, date))}
         onDelete={(s) => {
-          if (window.confirm(`Usunąć „${s.name}” wraz z historią płatności?`)) {
+          if (window.confirm(`Usunąć "${s.name}" wraz z historią płatności?`)) {
             run(() => api.subscriptions.remove(s.id))
           }
         }}
