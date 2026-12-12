@@ -19,11 +19,22 @@ type SubscriptionInput struct {
 	CategoryIDs     []string
 	Notes           string
 	URL             string
+	// RecordPastPayments - gdy data płatności jest z przeszłości, minione
+	// terminy trafiają do historii płatności (Etap 5).
+	RecordPastPayments bool
 }
 
 // SaveResult - wynik zapisu subskrypcji.
 type SaveResult struct {
 	Subscription *domain.Subscription
+	Backfilled   int // liczba dopisanych płatności z przeszłości
+}
+
+// PaymentPreview - podgląd skutków podania daty z przeszłości.
+type PaymentPreview struct {
+	PastDates       []time.Time
+	Total           domain.Money
+	NextPaymentDate time.Time
 }
 
 // SubscriptionService - UC z diagramu "Zarządzanie subskrypcjami" (WF-01, WF-04).
@@ -79,14 +90,20 @@ func (s *SubscriptionService) Create(ctx context.Context, userID string, in Subs
 	if err := sub.ValidateDateRange(now); err != nil {
 		return nil, err
 	}
-	// data z przeszłości: przesuwamy na najbliższy przyszły termin
-	if _, err := sub.CatchUp(now); err != nil {
+	past, err := sub.CatchUp(now)
+	if err != nil {
 		return nil, err
 	}
 	if err := s.subs.Add(ctx, sub); err != nil {
 		return nil, err
 	}
-	return &SaveResult{Subscription: sub}, nil
+	res := &SaveResult{Subscription: sub}
+	if in.RecordPastPayments {
+		if res.Backfilled, err = s.backfill(ctx, sub, past); err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 // Update - UC "Edytuj subskrypcję". Wg MPU v2 "Przypisz kategorię" jest
@@ -115,15 +132,73 @@ func (s *SubscriptionService) Update(ctx context.Context, userID, id string, in 
 	if err := sub.ValidateDateRange(now); err != nil {
 		return nil, err
 	}
+	var past []time.Time
 	if sub.IsActive() { // wstrzymana subskrypcja nie nalicza płatności
-		if _, err := sub.CatchUp(now); err != nil {
+		if past, err = sub.CatchUp(now); err != nil {
 			return nil, err
 		}
 	}
 	if err := s.subs.Update(ctx, sub); err != nil {
 		return nil, err
 	}
-	return &SaveResult{Subscription: sub}, nil
+	res := &SaveResult{Subscription: sub}
+	if in.RecordPastPayments {
+		if res.Backfilled, err = s.backfill(ctx, sub, past); err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+// backfill dopisuje do historii płatności minione terminy (bez duplikatów).
+func (s *SubscriptionService) backfill(ctx context.Context, sub *domain.Subscription, dates []time.Time) (int, error) {
+	n := 0
+	now := s.clock.Now()
+	for _, d := range dates {
+		exists, err := s.payments.Exists(ctx, sub.ID, d)
+		if err != nil {
+			return n, err
+		}
+		if exists {
+			continue
+		}
+		if err := s.payments.Add(ctx, domain.NewPaymentAt(sub, d, sub.Price, domain.SourceBackfill, now)); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// Preview - ile płatności z przeszłości zostanie dopisanych dla podanej daty
+// i cyklu (formularz pokazuje to, zanim użytkownik zapisze zmiany).
+func (s *SubscriptionService) Preview(ctx context.Context, in SubscriptionInput) (*PaymentPreview, error) {
+	cur, err := domain.ParseCurrency(in.Currency)
+	if err != nil {
+		return nil, err
+	}
+	price, err := domain.NewMoney(in.Amount, cur)
+	if err != nil {
+		return nil, err
+	}
+	cycle, err := domain.ParseBillingCycle(in.Cycle)
+	if err != nil {
+		return nil, err
+	}
+	if in.NextPaymentDate.IsZero() {
+		return nil, domain.NewValidationError("nextPaymentDate", "required", "data płatności jest wymagana", nil)
+	}
+	tmp := &domain.Subscription{Price: price, Cycle: cycle, NextPaymentDate: domain.DateOnly(in.NextPaymentDate), Status: domain.StatusActive}
+	now := s.clock.Now()
+	if err := tmp.ValidateDateRange(now); err != nil {
+		return nil, err
+	}
+	past, err := tmp.CatchUp(now)
+	if err != nil {
+		return nil, err
+	}
+	return &PaymentPreview{PastDates: past, Total: domain.Money{Minor: price.Minor * int64(len(past)), Currency: cur},
+		NextPaymentDate: tmp.NextPaymentDate}, nil
 }
 
 // Delete - UC "Usuń subskrypcję": usuwa również jej historię płatności.

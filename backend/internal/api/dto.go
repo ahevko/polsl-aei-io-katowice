@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
@@ -26,14 +27,15 @@ type loginRequest struct {
 }
 
 type subscriptionRequest struct {
-	Name            string   `json:"name"`
-	Amount          float64  `json:"amount"`
-	Currency        string   `json:"currency"`
-	Cycle           string   `json:"cycle"`
-	NextPaymentDate string   `json:"nextPaymentDate"`
-	CategoryIDs     []string `json:"categoryIds"`
-	Notes           string   `json:"notes"`
-	URL             string   `json:"url"`
+	Name               string   `json:"name"`
+	Amount             float64  `json:"amount"`
+	Currency           string   `json:"currency"`
+	Cycle              string   `json:"cycle"`
+	NextPaymentDate    string   `json:"nextPaymentDate"`
+	CategoryIDs        []string `json:"categoryIds"`
+	Notes              string   `json:"notes"`
+	URL                string   `json:"url"`
+	RecordPastPayments bool     `json:"recordPastPayments"`
 }
 
 func (r subscriptionRequest) toInput() (service.SubscriptionInput, error) {
@@ -42,7 +44,12 @@ func (r subscriptionRequest) toInput() (service.SubscriptionInput, error) {
 		return service.SubscriptionInput{}, err
 	}
 	return service.SubscriptionInput{Name: r.Name, Amount: r.Amount, Currency: r.Currency, Cycle: r.Cycle,
-		NextPaymentDate: d, CategoryIDs: r.CategoryIDs, Notes: r.Notes, URL: r.URL}, nil
+		NextPaymentDate: d, CategoryIDs: r.CategoryIDs, Notes: r.Notes, URL: r.URL, RecordPastPayments: r.RecordPastPayments}, nil
+}
+
+type paymentUpdateRequest struct {
+	Amount float64 `json:"amount"`
+	Date   string  `json:"date"`
 }
 
 type resumeRequest struct {
@@ -113,6 +120,23 @@ func toSubscriptionDTO(s *domain.Subscription) subscriptionDTO {
 
 type saveResultDTO struct {
 	Subscription subscriptionDTO `json:"subscription"`
+	Backfilled   int             `json:"backfilled"`
+}
+
+type previewDTO struct {
+	PastPayments    int      `json:"pastPayments"`
+	FirstDate       string   `json:"firstDate,omitempty"`
+	LastDate        string   `json:"lastDate,omitempty"`
+	Total           moneyDTO `json:"total"`
+	NextPaymentDate string   `json:"nextPaymentDate"`
+}
+
+func toPreviewDTO(p *service.PaymentPreview) previewDTO {
+	out := previewDTO{PastPayments: len(p.PastDates), Total: toMoneyDTO(p.Total), NextPaymentDate: p.NextPaymentDate.Format(dateLayout)}
+	if n := len(p.PastDates); n > 0 {
+		out.FirstDate, out.LastDate = p.PastDates[0].Format(dateLayout), p.PastDates[n-1].Format(dateLayout)
+	}
+	return out
 }
 
 type categoryDTO struct {
@@ -212,4 +236,53 @@ func toSummaryDTO(s *service.CostSummary) summaryDTO {
 		Upcoming: toOccurrenceDTOs(s.Upcoming), Next30Days: toMoneyDTO(s.Next30Days)}
 }
 
+type paymentDTO struct {
+	ID               string   `json:"id"`
+	SubscriptionID   string   `json:"subscriptionId"`
+	SubscriptionName string   `json:"subscriptionName"`
+	Date             string   `json:"date"`
+	Amount           moneyDTO `json:"amount"`
+	Converted        moneyDTO `json:"converted"`
+	Source           string   `json:"source"`
+}
+
+func toPaymentDTO(e service.PaymentEntry) paymentDTO {
+	p := e.Payment
+	return paymentDTO{ID: p.ID, SubscriptionID: p.SubscriptionID, SubscriptionName: p.SubscriptionName,
+		Date: p.Date.Format(dateLayout), Amount: toMoneyDTO(p.Amount), Converted: toMoneyDTO(e.Converted), Source: string(p.Source)}
+}
+
+type notificationDTO struct {
+	ID             string    `json:"id"`
+	Kind           string    `json:"kind"`
+	Channel        string    `json:"channel"`
+	Title          string    `json:"title"`
+	Body           string    `json:"body"`
+	SentAt         time.Time `json:"sentAt"`
+	Read           bool      `json:"read"`
+	SubscriptionID string    `json:"subscriptionId,omitempty"`
+	PaymentDate    string    `json:"paymentDate,omitempty"`
+	DaysBefore     int       `json:"daysBefore,omitempty"`
+}
+
+func toNotificationDTO(n *domain.Notification) notificationDTO {
+	d := notificationDTO{ID: n.ID, Kind: string(n.Kind), Channel: string(n.Channel), Title: n.Title, Body: n.Body,
+		SentAt: n.SentAt, Read: n.IsRead(), SubscriptionID: n.SubscriptionID, DaysBefore: n.DaysBefore}
+	if n.PaymentDate != nil {
+		d.PaymentDate = n.PaymentDate.Format(dateLayout)
+	}
+	return d
+}
+
 // --- panel administratora --------------------------------------------------------------
+
+type outboxDTO struct {
+	To      string    `json:"to"`
+	Subject string    `json:"subject"`
+	Body    string    `json:"body"`
+	SentAt  time.Time `json:"sentAt"`
+}
+
+func toOutboxDTO(m notify.Message) outboxDTO {
+	return outboxDTO{To: m.To, Subject: m.Subject, Body: m.Body, SentAt: m.SentAt}
+}

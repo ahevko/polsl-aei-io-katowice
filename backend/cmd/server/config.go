@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository/memory"
@@ -16,15 +17,16 @@ import (
 // środowiskową (wygodne w Dockerze); hasła tylko przez zmienne środowiskowe,
 // żeby nie trafiały do historii poleceń.
 type config struct {
-	Addr          string
-	DB            string // sqlite | memory
-	SQLitePath    string
-	StaticDir     string
-	DevCORS       string
-	SecureCookies bool
-	TrustProxy    bool
-	Rates         string // simulator | off
-	SeedDemo      bool
+	Addr           string
+	DB             string // sqlite | memory
+	SQLitePath     string
+	StaticDir      string
+	DevCORS        string
+	SecureCookies  bool
+	TrustProxy     bool
+	WorkerInterval time.Duration
+	Rates          string // simulator | off
+	SeedDemo       bool
 }
 
 func env(key, def string) string {
@@ -50,6 +52,7 @@ func loadConfig() config {
 	flag.StringVar(&c.DevCORS, "dev-cors", env("DEV_CORS", ""), "Origin dopuszczony przez CORS - tylko do pracy nad frontendem (DEV_CORS)")
 	flag.BoolVar(&c.SecureCookies, "secure-cookies", envBool("SECURE_COOKIES", false), "ciasteczka tylko przez HTTPS (SECURE_COOKIES)")
 	flag.BoolVar(&c.TrustProxy, "trust-proxy", envBool("TRUST_PROXY", false), "serwer za reverse proxy - ufaj X-Forwarded-For (TRUST_PROXY)")
+	flag.DurationVar(&c.WorkerInterval, "worker-interval", time.Hour, "co ile uruchamiać Workera")
 	flag.StringVar(&c.Rates, "rates", env("RATES_SOURCE", "simulator"), "źródło kursów walut: simulator albo off (RATES_SOURCE)")
 	flag.BoolVar(&c.SeedDemo, "seed-demo", envBool("SEED_DEMO", true), "konto demo@example.com z przykładowymi danymi (SEED_DEMO)")
 	flag.Parse()

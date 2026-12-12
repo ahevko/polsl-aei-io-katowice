@@ -46,6 +46,8 @@ func newEnv(t *testing.T) *env {
 	sessions := service.NewSessionService(repos.Sessions, clock)
 	auth := service.NewAuthService(repos.Users, hasher, sessions, events, clock)
 	cats := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
+	notifs := service.NewNotificationService(repos.Subscriptions, repos.Users, repos.Notifications, outbox, events, clock)
+	worker := service.NewBillingWorker(repos, notifs, curr, sessions, events, clock, logger)
 	if err := curr.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -59,9 +61,10 @@ func newEnv(t *testing.T) *env {
 
 	h := NewRouter(Dependencies{
 		Auth: auth, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, curr, clock),
-		Categories: cats, Currencies: curr,
-		Analytics: service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, conv, clock),
-		Events:    events, Logger: logger,
+		Search: service.NewSubscriptionSearchService(repos.Subscriptions, conv), Categories: cats, Currencies: curr,
+		Analytics:     service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, conv, clock),
+		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, curr, conv, clock),
+		Notifications: notifs, Worker: worker, Events: events, EmailOutbox: outbox, Logger: logger,
 	}, Options{StaticDir: static, Version: "test"})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)

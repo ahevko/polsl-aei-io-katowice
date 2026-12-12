@@ -1,4 +1,4 @@
-﻿# System Monitorowania i Analizy Wydatków na Subskrypcje
+# System Monitorowania i Analizy Wydatków na Subskrypcje
 
 Projekt zaliczeniowy z przedmiotu Inżynieria Oprogramowania (Politechnika Śląska, AEI, Semestr 5, 2026/2027).
 

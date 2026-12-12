@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
@@ -17,10 +18,15 @@ import (
 type Dependencies struct {
 	Auth          *service.AuthService
 	Subscriptions *service.SubscriptionService
+	Search        *service.SubscriptionSearchService
 	Categories    *service.CategoryService
 	Currencies    *service.CurrencyService
 	Analytics     *service.AnalyticsService
+	History       *service.PaymentHistoryService
+	Notifications *service.NotificationService
+	Worker        *service.BillingWorker
 	Events        *service.EventLog
+	EmailOutbox   *notify.EmailSimulator // nil przy prawdziwym SMTP
 	Logger        *log.Logger
 }
 
@@ -44,9 +50,12 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	authed, user := mw.RequireAuth, mw.RequireUser
 
 	auth := &AuthHandler{auth: d.Auth}
-	subs := &SubscriptionHandler{subs: d.Subscriptions}
+	subs := &SubscriptionHandler{subs: d.Subscriptions, search: d.Search}
 	dict := &DictionaryHandler{categories: d.Categories, currencies: d.Currencies}
 	an := &AnalyticsHandler{analytics: d.Analytics}
+	pay := &PaymentHandler{history: d.History}
+	notif := &NotificationHandler{notifications: d.Notifications}
+	dev := &DevHandler{worker: d.Worker, outbox: d.EmailOutbox}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
@@ -70,14 +79,29 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	// Subskrypcje (diagram "Zarządzanie subskrypcjami")
 	mux.HandleFunc("GET /api/subscriptions", user(subs.List))
 	mux.HandleFunc("POST /api/subscriptions", user(subs.Create))
+	mux.HandleFunc("POST /api/subscriptions/preview", user(subs.Preview))
 	mux.HandleFunc("GET /api/subscriptions/{id}", user(subs.Get))
 	mux.HandleFunc("PUT /api/subscriptions/{id}", user(subs.Update))
 	mux.HandleFunc("DELETE /api/subscriptions/{id}", user(subs.Delete))
 	mux.HandleFunc("POST /api/subscriptions/{id}/pause", user(subs.Pause))
 	mux.HandleFunc("POST /api/subscriptions/{id}/resume", user(subs.Resume))
 
-	// Analiza (diagram "Analiza wydatków i historia płatności")
+	// Analiza i historia (diagram "Analiza wydatków i historia płatności")
 	mux.HandleFunc("GET /api/analytics/summary", user(an.Summary))
+	mux.HandleFunc("GET /api/payments", user(pay.List))
+	mux.HandleFunc("GET /api/payments/export.csv", user(pay.ExportCSV))
+	mux.HandleFunc("PUT /api/payments/{id}", user(pay.Update))
+	mux.HandleFunc("DELETE /api/payments/{id}", user(pay.Delete))
+
+	// Powiadomienia w aplikacji
+	mux.HandleFunc("GET /api/notifications", user(notif.List))
+	mux.HandleFunc("GET /api/notifications/unread-count", user(notif.UnreadCount))
+	mux.HandleFunc("POST /api/notifications/read-all", user(notif.MarkAllRead))
+	mux.HandleFunc("POST /api/notifications/{id}/read", user(notif.MarkRead))
+
+	// Narzędzia na czas prac nad prototypem (Worker na żądanie, symulator e-mail)
+	mux.HandleFunc("POST /api/dev/worker/run", user(dev.RunWorker))
+	mux.HandleFunc("GET /api/dev/outbox", user(dev.Outbox))
 
 	mux.HandleFunc("/api/", apiNotFound) // nieznane endpointy API -> 404 w JSON
 

@@ -1,10 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,7 +42,11 @@ type fixture struct {
 	subs     *SubscriptionService
 	cats     *CategoryService
 	curr     *CurrencyService
+	search   *SubscriptionSearchService
 	analyt   *AnalyticsService
+	history  *PaymentHistoryService
+	notifs   *NotificationService
+	worker   *BillingWorker
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -58,7 +64,11 @@ func newFixture(t *testing.T) *fixture {
 	f.auth = NewAuthService(f.repos.Users, hasher, f.sessions, f.events, f.clock)
 	f.cats = NewCategoryService(f.repos.Categories, f.repos.Subscriptions, f.events)
 	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.curr, f.clock)
+	f.search = NewSubscriptionSearchService(f.repos.Subscriptions, conv)
 	f.analyt = NewAnalyticsService(f.repos.Subscriptions, f.repos.Users, f.repos.Categories, conv, f.clock)
+	f.history = NewPaymentHistoryService(f.repos.Payments, f.repos.Subscriptions, f.repos.Users, f.curr, conv, f.clock)
+	f.notifs = NewNotificationService(f.repos.Subscriptions, f.repos.Users, f.repos.Notifications, f.email, f.events, f.clock)
+	f.worker = NewBillingWorker(f.repos, f.notifs, f.curr, f.sessions, f.events, f.clock, logger)
 	f.must(f.curr.EnsureDefaults(f.ctx))
 	f.must(f.cats.EnsureDefaults(f.ctx))
 	return f
@@ -141,6 +151,49 @@ func TestRegisterAndLogin(t *testing.T) {
 
 // --- subskrypcje -----------------------------------------------------------------
 
+// TestBackfillOnCreate - przykład z prośby zespołu: dziś 17.11.2026, podana
+// data 17.11.2025 -> 12 płatności w historii, następna 17.11.2026.
+func TestBackfillOnCreate(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	in := SubscriptionInput{Name: "Spotify", Amount: 23.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: day("2025-11-17"),
+		CategoryIDs: []string{"music"}, RecordPastPayments: true}
+	prev, err := f.subs.Preview(f.ctx, in)
+	if err != nil || len(prev.PastDates) != 12 || prev.Total.Minor != 12*2399 || !prev.NextPaymentDate.Equal(day("2026-11-17")) {
+		t.Fatalf("podgląd: %+v %v", prev, err)
+	}
+	res, err := f.subs.Create(f.ctx, u.ID, in)
+	f.must(err)
+	if res.Backfilled != 12 || !res.Subscription.NextPaymentDate.Equal(day("2026-11-17")) {
+		t.Fatalf("utworzenie: %+v", res)
+	}
+	ps, _ := f.repos.Payments.ListByUser(f.ctx, u.ID, repository.PaymentQuery{})
+	if len(ps) != 12 || ps[0].Source != domain.SourceBackfill || !ps[11].Date.Equal(day("2025-11-17")) {
+		t.Fatalf("historia: %d", len(ps))
+	}
+	// bez zaznaczenia opcji historia się nie zmienia
+	in.Name, in.RecordPastPayments = "YouTube Premium", false
+	res, _ = f.subs.Create(f.ctx, u.ID, in)
+	if res.Backfilled != 0 {
+		t.Fatal("bez uzupełniania historii")
+	}
+	// edycja: przesunięcie daty wstecz dopisuje tylko brakujące terminy
+	sub := res.Subscription
+	upd := SubscriptionInput{Name: sub.Name, Amount: 25, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: day("2026-09-17"), RecordPastPayments: true}
+	res, err = f.subs.Update(f.ctx, u.ID, sub.ID, upd)
+	f.must(err)
+	if res.Backfilled != 2 || res.Subscription.CategoryIDs[0] != "music" {
+		t.Fatalf("edycja z datą wstecz: %+v", res)
+	}
+	res, _ = f.subs.Update(f.ctx, u.ID, sub.ID, upd)
+	if res.Backfilled != 0 {
+		t.Fatal("bez duplikatów")
+	}
+	if _, err := f.subs.Preview(f.ctx, SubscriptionInput{Amount: 1, Currency: "PLN", Cycle: "WEEKLY", NextPaymentDate: day("2010-01-01")}); reason(err) != "date_too_old" {
+		t.Fatalf("data sprzed 10 lat: %v", err)
+	}
+}
+
 func TestSubscriptionRules(t *testing.T) {
 	f := newFixture(t)
 	u := f.user("ala@example.com")
@@ -167,9 +220,119 @@ func TestSubscriptionRules(t *testing.T) {
 	}
 }
 
+func TestSearch(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	f.add(u.ID, "Netflix", 49, "PLN", "MONTHLY", "2026-12-05")
+	f.add(u.ID, "JetBrains", 289, "EUR", "YEARLY", "2027-03-01", "software")
+	f.add(u.ID, "Duolingo", 5, "EUR", "WEEKLY", "2026-11-20", "education")
+	p := f.add(u.ID, "Spotify", 23.99, "PLN", "MONTHLY", "2026-11-25", "music")
+	_, _ = f.subs.Pause(f.ctx, u.ID, p.ID)
+	names := func(fl SubscriptionFilter) string {
+		list, err := f.search.Search(f.ctx, u.ID, fl)
+		f.must(err)
+		var out []string
+		for _, s := range list {
+			out = append(out, s.Name)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := names(SubscriptionFilter{SortBy: SortByNextPayment}); got != "Duolingo,Spotify,Netflix,JetBrains" {
+		t.Errorf("domyślnie po dacie: %s", got)
+	}
+	if got := names(SubscriptionFilter{SortBy: SortByCost, Desc: true}); got != "JetBrains,Duolingo,Netflix,Spotify" {
+		t.Errorf("po koszcie miesięcznym w PLN: %s", got)
+	}
+	if got := names(SubscriptionFilter{Status: domain.StatusPaused}); got != "Spotify" {
+		t.Errorf("status: %s", got)
+	}
+	if got := names(SubscriptionFilter{Cycle: domain.Yearly}); got != "JetBrains" {
+		t.Errorf("cykl: %s", got)
+	}
+	if got := names(SubscriptionFilter{Query: "LIX", CategoryID: "streaming"}); got != "Netflix" {
+		t.Errorf("tekst + kategoria: %s", got)
+	}
+	if _, err := ParseSubscriptionFilter("", "", "", "", "price", ""); reason(err) != "sort_invalid" {
+		t.Error("nieznane sortowanie")
+	}
+}
+
 // --- worker i powiadomienia --------------------------------------------------------
 
+func TestWorkerAndReminders(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	s := f.add(u.ID, "Netflix", 49, "PLN", "MONTHLY", "2026-11-20")
+	rep, err := f.worker.RunOnce(f.ctx, f.clock.t) // 17.11: przypomnienie 3 dni przed
+	f.must(err)
+	if rep.RemindersSent != 2 || rep.RatesUpdated != 2 {
+		t.Fatalf("e-mail + push, kursy z symulatora API: %+v", rep)
+	}
+	if out := f.email.Outbox(); len(out) != 1 || out[0].Subject != "Netflix - płatność za 3 dni" {
+		t.Fatalf("e-mail: %+v", out)
+	}
+	inbox, unread, _ := f.notifs.Inbox(f.ctx, u.ID, repository.NotificationQuery{})
+	if len(inbox) != 2 || unread != 1 {
+		t.Fatalf("skrzynka: %d, nieprzeczytane push: %d", len(inbox), unread)
+	}
+	if rep, _ = f.worker.RunOnce(f.ctx, f.clock.t); rep.RemindersSent != 0 {
+		t.Fatal("bez duplikatów")
+	}
+	// termin płatności: wpis w historii i nowa data
+	f.clock.t = day("2026-11-20").Add(8 * time.Hour)
+	rep, _ = f.worker.RunOnce(f.ctx, f.clock.t)
+	got, _ := f.repos.Subscriptions.GetByID(f.ctx, s.ID)
+	if rep.PaymentsRecorded != 1 || !got.NextPaymentDate.Equal(day("2026-12-20")) {
+		t.Fatalf("rozliczenie: %+v %v", rep, got.NextPaymentDate)
+	}
+	f.must(f.notifs.MarkAllRead(f.ctx, u.ID))
+	if n, _ := f.notifs.UnreadCount(f.ctx, u.ID); n != 0 {
+		t.Fatal("przeczytane")
+	}
+	if st := f.worker.Status(); st.LastRun.IsZero() || st.LastError != "" {
+		t.Fatalf("status Workera: %+v", st)
+	}
+}
+
 // --- historia: import / eksport ------------------------------------------------------
+
+func TestExportCSV(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	in := SubscriptionInput{Name: "=HYPERLINK(\"x\")", Amount: 10.5, Currency: "EUR", Cycle: "MONTHLY", NextPaymentDate: day("2026-10-17"),
+		CategoryIDs: []string{"other"}, RecordPastPayments: true}
+	_, err := f.subs.Create(f.ctx, u.ID, in)
+	f.must(err)
+	var buf bytes.Buffer
+	f.must(f.history.ExportCSV(f.ctx, u.ID, repository.PaymentQuery{}, &buf))
+	out := buf.String()
+	if !strings.HasPrefix(out, "\ufeffdata;subskrypcja;kwota;waluta") || !strings.Contains(out, "'=HYPERLINK") ||
+		!strings.Contains(out, ";10,50;EUR;44,63;PLN;BACKFILL") {
+		t.Fatalf("CSV:\n%s", out)
+	}
+}
+
+func TestPaymentEditDelete(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	other := f.user("ola@example.com")
+	_, err := f.subs.Create(f.ctx, u.ID, SubscriptionInput{Name: "Netflix", Amount: 49, Currency: "PLN", Cycle: "MONTHLY",
+		NextPaymentDate: day("2026-10-17"), CategoryIDs: []string{"streaming"}, RecordPastPayments: true})
+	f.must(err)
+	entries, _, _ := f.history.History(f.ctx, u.ID, repository.PaymentQuery{})
+	id := entries[0].Payment.ID
+	if _, err := f.history.UpdatePayment(f.ctx, other.ID, id, 1, day("2026-10-17")); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal("cudzy wpis")
+	}
+	e, err := f.history.UpdatePayment(f.ctx, u.ID, id, 55.5, day("2026-10-18"))
+	if err != nil || e.Converted.Minor != 5550 {
+		t.Fatalf("edycja: %+v %v", e, err)
+	}
+	f.must(f.history.DeletePayment(f.ctx, u.ID, id))
+	if n, _ := f.repos.Payments.Count(f.ctx); n != 0 {
+		t.Fatal("usunięcie wpisu")
+	}
+}
 
 // --- analiza ---------------------------------------------------------------------
 

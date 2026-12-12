@@ -17,6 +17,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/api"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/currency"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
@@ -52,6 +53,11 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		fetcher = currency.NewExchangeAPISimulator()
 	}
 
+	// e-mail: na razie symulator (wiadomości w logu i w skrzynce w pamięci)
+	outbox := notify.NewEmailSimulator(logger, 200)
+	var mailer notify.Notifier = outbox
+	emailMode := "simulator"
+
 	// --- Warstwa logiki biznesowej ---
 	hasher := security.NewPBKDF2Hasher()
 	currencies := service.NewCurrencyService(repos.Currencies, rates, fetcher, events, clock)
@@ -60,6 +66,8 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	authSvc := service.NewAuthService(repos.Users, hasher, sessions, events, clock)
 	categories := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
 	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, currencies, clock)
+	notifications := service.NewNotificationService(repos.Subscriptions, repos.Users, repos.Notifications, mailer, events, clock)
+	worker := service.NewBillingWorker(repos, notifications, currencies, sessions, events, clock, logger)
 
 	if err := currencies.EnsureDefaults(ctx); err != nil {
 		return err
@@ -79,11 +87,14 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	}
 	handler := api.NewRouter(api.Dependencies{
 		Auth: authSvc, Subscriptions: subs,
-		Categories: categories,
+		Search: service.NewSubscriptionSearchService(repos.Subscriptions, converter), Categories: categories,
 		Currencies: currencies, Analytics: service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, converter, clock),
-		Events: events, Logger: logger,
+		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, currencies, converter, clock),
+		Notifications: notifications, Worker: worker, Events: events, EmailOutbox: outbox, Logger: logger,
 	}, api.Options{StaticDir: staticPath, CORSOrigin: cfg.DevCORS, SecureCookies: cfg.SecureCookies,
 		TrustProxy: cfg.TrustProxy, Version: Version})
+
+	worker.Start(ctx, cfg.WorkerInterval)
 
 	srv := &http.Server{
 		Addr: cfg.Addr, Handler: handler,
@@ -100,7 +111,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	if strings.HasPrefix(shown, ":") {
 		shown = "localhost" + shown
 	}
-	logger.Printf("SubMonitor %s działa na http://%s (kursy walut: %s)", Version, shown, cfg.Rates)
+	logger.Printf("SubMonitor %s działa na http://%s (e-mail: %s, kursy walut: %s)", Version, shown, emailMode, cfg.Rates)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -120,12 +131,12 @@ func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService
 	}
 	today := domain.DateOnly(time.Now())
 	samples := []service.SubscriptionInput{
-		{Name: "Netflix", Amount: 49, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -5, 3), CategoryIDs: []string{"streaming"}, URL: "netflix.com"},
-		{Name: "Spotify Premium", Amount: 23.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -8, 10), CategoryIDs: []string{"music"}},
+		{Name: "Netflix", Amount: 49, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -5, 3), CategoryIDs: []string{"streaming"}, RecordPastPayments: true, URL: "netflix.com"},
+		{Name: "Spotify Premium", Amount: 23.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -8, 10), CategoryIDs: []string{"music"}, RecordPastPayments: true},
 		{Name: "JetBrains All Products", Amount: 289, Currency: "EUR", Cycle: "YEARLY", NextPaymentDate: today.AddDate(0, 4, 0), CategoryIDs: []string{"software", "education"}},
-		{Name: "iCloud+ 200 GB", Amount: 2.99, Currency: "USD", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -3, 1), CategoryIDs: []string{"cloud"}},
+		{Name: "iCloud+ 200 GB", Amount: 2.99, Currency: "USD", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -3, 1), CategoryIDs: []string{"cloud"}, RecordPastPayments: true},
 		{Name: "Duolingo Super", Amount: 5.5, Currency: "EUR", Cycle: "WEEKLY", NextPaymentDate: today.AddDate(0, 0, 5), CategoryIDs: []string{"education"}},
-		{Name: "Xbox Game Pass", Amount: 59.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -2, 18), CategoryIDs: []string{"gaming"}},
+		{Name: "Xbox Game Pass", Amount: 59.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -2, 18), CategoryIDs: []string{"gaming"}, RecordPastPayments: true},
 	}
 	for _, in := range samples {
 		if _, err := subs.Create(ctx, u.ID, in); err != nil {

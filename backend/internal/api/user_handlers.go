@@ -2,7 +2,12 @@ package api
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
@@ -10,12 +15,20 @@ import (
 
 // SubscriptionHandler - kontroler UC zarządzania subskrypcjami.
 type SubscriptionHandler struct {
-	subs *service.SubscriptionService
+	subs   *service.SubscriptionService
+	search *service.SubscriptionSearchService
 }
 
-// List - UC "Przeglądaj listę subskrypcji".
+// List - UC "Przeglądaj listę subskrypcji" (extend: Filtruj i sortuj):
+// ?q=&category=&status=ACTIVE|PAUSED&cycle=&sort=next|name|cost&order=asc|desc
 func (h *SubscriptionHandler) List(w http.ResponseWriter, r *http.Request) {
-	subs, err := h.subs.List(r.Context(), currentUser(r).ID)
+	q := r.URL.Query()
+	f, err := service.ParseSubscriptionFilter(q.Get("q"), q.Get("category"), q.Get("status"), q.Get("cycle"), q.Get("sort"), q.Get("order"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	subs, err := h.search.Search(r.Context(), currentUser(r).ID, f)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -46,7 +59,21 @@ func (h *SubscriptionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, saveResultDTO{Subscription: toSubscriptionDTO(res.Subscription)})
+	writeJSON(w, http.StatusCreated, saveResultDTO{Subscription: toSubscriptionDTO(res.Subscription), Backfilled: res.Backfilled})
+}
+
+// Preview - podgląd: ile płatności z przeszłości trafi do historii.
+func (h *SubscriptionHandler) Preview(w http.ResponseWriter, r *http.Request) {
+	in, ok := readSubscriptionInput(w, r)
+	if !ok {
+		return
+	}
+	p, err := h.subs.Preview(r.Context(), in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toPreviewDTO(p))
 }
 
 func (h *SubscriptionHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +86,7 @@ func (h *SubscriptionHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, saveResultDTO{Subscription: toSubscriptionDTO(res.Subscription)})
+	writeJSON(w, http.StatusOK, saveResultDTO{Subscription: toSubscriptionDTO(res.Subscription), Backfilled: res.Backfilled})
 }
 
 func (h *SubscriptionHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -164,4 +191,134 @@ func (h *AnalyticsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 
 // --- historia płatności --------------------------------------------------------------
 
+// PaymentHandler - UC "Przeglądaj historię płatności", "Edycja płatności",
+// "Eksportuj dane do CSV" oraz import CSV.
+type PaymentHandler struct {
+	history *service.PaymentHistoryService
+}
+
+func paymentQuery(r *http.Request) (repository.PaymentQuery, error) {
+	q := repository.PaymentQuery{SubscriptionID: r.URL.Query().Get("subscriptionId")}
+	var err error
+	if s := r.URL.Query().Get("from"); s != "" {
+		if q.From, err = parseDate("from", s); err != nil {
+			return q, err
+		}
+	}
+	if s := r.URL.Query().Get("to"); s != "" {
+		if q.To, err = parseDate("to", s); err != nil {
+			return q, err
+		}
+	}
+	return q, nil
+}
+
+func (h *PaymentHandler) List(w http.ResponseWriter, r *http.Request) {
+	q, err := paymentQuery(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	entries, _, err := h.history.History(r.Context(), currentUser(r).ID, q)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]paymentDTO, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, toPaymentDTO(e))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *PaymentHandler) Update(w http.ResponseWriter, r *http.Request) {
+	var req paymentUpdateRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	d, err := parseDate("date", req.Date)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	e, err := h.history.UpdatePayment(r.Context(), currentUser(r).ID, r.PathValue("id"), req.Amount, d)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toPaymentDTO(*e))
+}
+
+func (h *PaymentHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	if err := h.history.DeletePayment(r.Context(), currentUser(r).ID, r.PathValue("id")); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *PaymentHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
+	q, err := paymentQuery(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Disposition", `attachment; filename="historia-platnosci-`+time.Now().Format(dateLayout)+`.csv"`)
+	if err := h.history.ExportCSV(r.Context(), currentUser(r).ID, q, w); err != nil {
+		writeError(w, err)
+	}
+}
+
 // --- powiadomienia w aplikacji ---------------------------------------------------------
+
+// NotificationHandler - skrzynka powiadomień (ikona dzwonka).
+type NotificationHandler struct {
+	notifications *service.NotificationService
+}
+
+func (h *NotificationHandler) List(w http.ResponseWriter, r *http.Request) {
+	q := repository.NotificationQuery{UnreadOnly: r.URL.Query().Get("unread") == "1"}
+	switch ch := domain.Channel(strings.ToUpper(r.URL.Query().Get("channel"))); ch {
+	case domain.ChannelEmail, domain.ChannelPush:
+		q.Channel = ch
+	}
+	q.Limit, _ = strconv.Atoi(r.URL.Query().Get("limit"))
+	list, unread, err := h.notifications.Inbox(r.Context(), currentUser(r).ID, q)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	items := make([]notificationDTO, 0, len(list))
+	for _, n := range list {
+		items = append(items, toNotificationDTO(n))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "unread": unread})
+}
+
+func (h *NotificationHandler) UnreadCount(w http.ResponseWriter, r *http.Request) {
+	n, err := h.notifications.UnreadCount(r.Context(), currentUser(r).ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"unread": n})
+}
+
+func (h *NotificationHandler) MarkRead(w http.ResponseWriter, r *http.Request) {
+	if err := h.notifications.MarkRead(r.Context(), currentUser(r).ID, r.PathValue("id")); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *NotificationHandler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
+	if err := h.notifications.MarkAllRead(r.Context(), currentUser(r).ID); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
