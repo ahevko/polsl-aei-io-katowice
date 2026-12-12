@@ -21,7 +21,7 @@ func ParseBillingCycle(s string) (BillingCycle, error) {
 	case Weekly, Monthly, Yearly:
 		return c, nil
 	}
-	return "", invalid("cycle", "dozwolone cykle: WEEKLY, MONTHLY, YEARLY")
+	return "", invalid("cycle", "cycle_invalid", "dozwolone cykle: WEEKLY, MONTHLY, YEARLY")
 }
 
 // CycleStrategy - wzorzec STRATEGIA: każdy cykl rozliczeniowy inaczej
@@ -61,7 +61,7 @@ func StrategyFor(c BillingCycle) (CycleStrategy, error) {
 	case Yearly:
 		return YearlyCycle{}, nil
 	}
-	return nil, invalid("cycle", "nieznany cykl rozliczeniowy")
+	return nil, invalid("cycle", "cycle_invalid", "nieznany cykl rozliczeniowy")
 }
 
 // addMonthsClamped dodaje miesiące, przycinając dzień do ostatniego dnia

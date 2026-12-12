@@ -2,7 +2,6 @@ package security
 
 import (
 	"testing"
-	"time"
 )
 
 func TestPBKDF2Hasher(t *testing.T) {
@@ -17,10 +16,13 @@ func TestPBKDF2Hasher(t *testing.T) {
 	}
 }
 
-func TestSessionExpiry(t *testing.T) {
-	s := NewSessionStore(-time.Second) // sesja od razu wygasła
-	tok, _ := s.Issue("u1")
-	if _, ok := s.Resolve(tok); ok {
-		t.Error("wygasła sesja nie powinna być ważna")
+func TestTokens(t *testing.T) {
+	a, _ := NewToken()
+	b, _ := NewToken()
+	if len(a) != 64 || a == b {
+		t.Fatal("token losowy, 64 znaki hex")
+	}
+	if HashToken(a) == a || HashToken(a) != HashToken(a) || len(HashToken(a)) != 64 {
+		t.Fatal("skrót tokenu")
 	}
 }

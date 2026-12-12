@@ -6,100 +6,101 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/api"
-	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/currency"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
-	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
-	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository/memory"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
-func main() {
-	addr := flag.String("addr", ":8080", "adres nasłuchiwania HTTP")
-	dataFile := flag.String("data", "data/data.json", "plik danych (pusty = tylko pamięć)")
-	staticDir := flag.String("static", "../frontend/dist", "katalog zbudowanego frontendu")
-	cors := flag.String("cors", "http://localhost:5173", "dozwolony Origin (serwer Vite)")
-	dev := flag.Bool("dev", true, "endpointy demonstracyjne /api/dev/*")
-	seed := flag.Bool("seed", true, "utwórz konto demo@example.com / demo1234")
-	interval := flag.Duration("worker-interval", time.Hour, "co ile uruchamiać Workera")
-	flag.Parse()
+// Version - wersja aplikacji (pokazywana w panelu administratora).
+const Version = "0.1.0"
 
+func main() {
+	cfg := loadConfig()
 	logger := log.New(os.Stdout, "", log.LstdFlags)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-
-	// --- Warstwa dostępu do danych i integracji ---
-	store, err := memory.NewStore(*dataFile)
-	if err != nil {
+	if err := run(ctx, cfg, logger); err != nil {
 		logger.Fatal(err)
 	}
-	users := memory.NewUserRepository(store)
-	subsRepo := memory.NewSubscriptionRepository(store)
-	catRepo := memory.NewCategoryRepository(store)
-	payRepo := memory.NewPaymentRepository(store)
-	notifRepo := memory.NewNotificationRepository(store)
+	logger.Println("Zatrzymano serwer.")
+}
 
-	rates := currency.NewCachedRateProvider(currency.NewExchangeAPISimulator(150*time.Millisecond), 30*time.Minute)
-	email := notify.NewEmailSimulator(logger, 200)
+func run(ctx context.Context, cfg config, logger *log.Logger) error {
+	// --- Warstwa dostępu do danych i integracji ---
+	repos, err := openStorage(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer repos.Close()
+	logger.Printf("Baza danych: %s", cfg.DB)
+
+	clock := service.SystemClock{}
+	events := service.NewEventLog(repos.Events, clock, logger)
 
 	// --- Warstwa logiki biznesowej ---
-	clock := service.SystemClock{}
-	converter := service.NewCurrencyConverter(rates)
-	authSvc := service.NewAuthService(users, security.NewPBKDF2Hasher(), security.NewSessionStore(24*time.Hour), clock)
-	subSvc := service.NewSubscriptionService(subsRepo, catRepo, payRepo, clock)
-	catSvc := service.NewCategoryService(catRepo)
-	analytics := service.NewAnalyticsService(subsRepo, users, catRepo, converter)
-	history := service.NewPaymentHistoryService(payRepo, users, converter)
-	notifSvc := service.NewNotificationService(subsRepo, users, notifRepo, email, []int{3, 1}, clock)
-	worker := service.NewBillingWorker(subsRepo, payRepo, notifSvc, clock, logger)
+	hasher := security.NewPBKDF2Hasher()
+	sessions := service.NewSessionService(repos.Sessions, clock)
+	authSvc := service.NewAuthService(repos.Users, hasher, sessions, events, clock)
+	categories := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
+	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, clock)
 
-	if err := catSvc.EnsureDefaults(ctx); err != nil {
-		logger.Fatal(err)
+	if err := categories.EnsureDefaults(ctx); err != nil {
+		return err
 	}
-	if *seed {
-		seedDemo(ctx, logger, authSvc, subSvc)
+	if cfg.SeedDemo {
+		seedDemo(ctx, logger, authSvc, subs)
 	}
 
 	// --- Warstwa prezentacji ---
-	staticPath := *staticDir
+	staticPath := cfg.StaticDir
 	if _, err := os.Stat(staticPath); err != nil {
+		logger.Printf("Brak zbudowanego frontendu w %q - serwuję tylko API", staticPath)
 		staticPath = ""
 	}
 	handler := api.NewRouter(api.Dependencies{
-		Auth: authSvc, Subscriptions: subSvc, Categories: catSvc, Analytics: analytics,
-		History: history, Worker: worker, Email: email, Logger: logger,
-	}, api.Options{StaticDir: staticPath, CORSOrigin: *cors, EnableDev: *dev})
+		Auth: authSvc, Subscriptions: subs,
+		Categories: categories,
+		Events:     events, Logger: logger,
+	}, api.Options{StaticDir: staticPath, CORSOrigin: cfg.DevCORS, SecureCookies: cfg.SecureCookies,
+		TrustProxy: cfg.TrustProxy, Version: Version})
 
-	worker.Start(ctx, *interval)
-
-	srv := &http.Server{Addr: *addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Addr: cfg.Addr, Handler: handler,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10,
+	}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
 	}()
-	logger.Printf("Serwer działa na http://localhost%s (frontend: %q)", *addr, staticPath)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		logger.Fatal(err)
+	shown := cfg.Addr
+	if strings.HasPrefix(shown, ":") {
+		shown = "localhost" + shown
 	}
-	logger.Println("Zatrzymano serwer.")
+	logger.Printf("SubMonitor %s działa na http://%s", Version, shown)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
-// seedDemo tworzy konto demonstracyjne z kilkoma subskrypcjami.
+// seedDemo tworzy konto demonstracyjne z kilkoma subskrypcjami. Tworzone domyślnie
+// (wyłączenie: -seed-demo=false).
 func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService, subs *service.SubscriptionService) {
-	u, err := auth.Register(ctx, "demo@example.com", "demo1234")
+	u, err := auth.Register(ctx, "demo@example.com", "Subskrypcje2026", "pl", service.ClientInfo{IP: "seed"})
 	if errors.Is(err, domain.ErrConflict) {
-		return // konto już istnieje (dane z pliku)
+		return // konto już istnieje
 	}
 	if err != nil {
 		logger.Printf("seed: %v", err)
@@ -107,16 +108,17 @@ func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService
 	}
 	today := domain.DateOnly(time.Now())
 	samples := []service.SubscriptionInput{
-		{Name: "Netflix", Amount: 49, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, 0, 3), CategoryIDs: []string{"streaming"}},
-		{Name: "Spotify", Amount: 23.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, 0, 10), CategoryIDs: []string{"streaming"}},
+		{Name: "Netflix", Amount: 49, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -5, 3), CategoryIDs: []string{"streaming"}, URL: "netflix.com"},
+		{Name: "Spotify Premium", Amount: 23.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -8, 10), CategoryIDs: []string{"music"}},
 		{Name: "JetBrains All Products", Amount: 289, Currency: "EUR", Cycle: "YEARLY", NextPaymentDate: today.AddDate(0, 4, 0), CategoryIDs: []string{"software", "education"}},
-		{Name: "iCloud+ 200 GB", Amount: 2.99, Currency: "USD", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, 0, 1), CategoryIDs: []string{"cloud"}},
-		{Name: "Duolingo", Amount: 5.5, Currency: "EUR", Cycle: "WEEKLY", NextPaymentDate: today.AddDate(0, 0, 5), CategoryIDs: []string{"education"}},
+		{Name: "iCloud+ 200 GB", Amount: 2.99, Currency: "USD", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -3, 1), CategoryIDs: []string{"cloud"}},
+		{Name: "Duolingo Super", Amount: 5.5, Currency: "EUR", Cycle: "WEEKLY", NextPaymentDate: today.AddDate(0, 0, 5), CategoryIDs: []string{"education"}},
+		{Name: "Xbox Game Pass", Amount: 59.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -2, 18), CategoryIDs: []string{"gaming"}},
 	}
 	for _, in := range samples {
 		if _, err := subs.Create(ctx, u.ID, in); err != nil {
 			logger.Printf("seed %s: %v", in.Name, err)
 		}
 	}
-	logger.Println("Utworzono konto demo: demo@example.com / demo1234")
+	logger.Println("Utworzono konto demo: demo@example.com / Subskrypcje2026")
 }

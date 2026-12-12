@@ -90,8 +90,11 @@ func TestValidation(t *testing.T) {
 	if _, err := NewMoney(-1, PLN); !errors.Is(err, ErrValidation) {
 		t.Error("ujemna kwota powinna być odrzucona")
 	}
-	if _, err := ParseCurrency("GBP"); err == nil {
-		t.Error("GBP nie jest obsługiwane")
+	if _, err := ParseCurrency("GB1"); err == nil {
+		t.Error("kod waluty musi mieć 3 litery")
+	}
+	if c, err := ParseCurrency(" gbp "); err != nil || c != "GBP" {
+		t.Errorf("kod GBP ma poprawny format: %v %v", c, err)
 	}
 }
 

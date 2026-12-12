@@ -1,4 +1,5 @@
-// Package security - haszowanie haseł i sesje użytkowników.
+// Package security - haszowanie haseł, tokeny sesji, jednorazowe kody
+// resetu hasła i ograniczanie liczby prób (ochrona przed zgadywaniem haseł).
 package security
 
 import (
@@ -11,8 +12,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 )
 
 // PasswordHasher - kontrakt jednokierunkowego haszowania haseł (wymaganie
@@ -70,55 +69,18 @@ func (h *PBKDF2Hasher) Verify(password, encoded string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
-// SessionStore - sesje logowania (token okaziciela -> identyfikator użytkownika),
-// przechowywane w pamięci z czasem wygaśnięcia.
-type SessionStore struct {
-	mu       sync.Mutex
-	sessions map[string]session
-	ttl      time.Duration
-}
-
-type session struct {
-	userID  string
-	expires time.Time
-}
-
-// NewSessionStore tworzy magazyn sesji o zadanym czasie życia.
-func NewSessionStore(ttl time.Duration) *SessionStore {
-	return &SessionStore{sessions: map[string]session{}, ttl: ttl}
-}
-
-// Issue tworzy nową sesję i zwraca losowy token.
-func (s *SessionStore) Issue(userID string) (string, error) {
+// NewToken zwraca losowy token sesji (256 bitów, zapis szesnastkowy).
+func NewToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	token := hex.EncodeToString(b)
-	s.mu.Lock()
-	s.sessions[token] = session{userID: userID, expires: time.Now().Add(s.ttl)}
-	s.mu.Unlock()
-	return token, nil
+	return hex.EncodeToString(b), nil
 }
 
-// Resolve zwraca użytkownika przypisanego do ważnego tokenu.
-func (s *SessionStore) Resolve(token string) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.sessions[token]
-	if !ok {
-		return "", false
-	}
-	if time.Now().After(sess.expires) {
-		delete(s.sessions, token)
-		return "", false
-	}
-	return sess.userID, true
-}
-
-// Revoke unieważnia sesję (wylogowanie).
-func (s *SessionStore) Revoke(token string) {
-	s.mu.Lock()
-	delete(s.sessions, token)
-	s.mu.Unlock()
+// HashToken - skrót SHA-256 tokenu. W bazie zapisujemy tylko skrót, więc
+// odczyt tabeli sesji nie pozwala przejąć konta.
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }

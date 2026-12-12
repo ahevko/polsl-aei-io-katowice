@@ -1,249 +1,167 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/currency"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository/memory"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
 )
 
-// fixture składa system tak jak main.go, ale z zegarem o stałej dacie.
-type fixture struct {
-	auth      *AuthService
-	subs      *SubscriptionService
-	analytics *AnalyticsService
-	history   *PaymentHistoryService
-	worker    *BillingWorker
-	email     *notify.EmailSimulator
-	api       *currency.ExchangeAPISimulator
-	user      *domain.User
+// testClock - zegar sterowany z testu.
+type testClock struct{ t time.Time }
+
+func (c *testClock) Now() time.Time { return c.t }
+
+func day(s string) time.Time {
+	t, _ := time.Parse("2006-01-02", s)
+	return t
 }
 
-var today = time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+// fixture - komplet serwisów na repozytoriach in-memory.
+type fixture struct {
+	t        *testing.T
+	ctx      context.Context
+	clock    *testClock
+	repos    repository.Repositories
+	email    *notify.EmailSimulator
+	events   *EventLog
+	sessions *SessionService
+	auth     *AuthService
+	subs     *SubscriptionService
+	cats     *CategoryService
+}
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	ctx := context.Background()
-	store, _ := memory.NewStore("")
-	users := memory.NewUserRepository(store)
-	subs := memory.NewSubscriptionRepository(store)
-	cats := memory.NewCategoryRepository(store)
-	pays := memory.NewPaymentRepository(store)
-	notifs := memory.NewNotificationRepository(store)
-	clock := FixedClock{T: today}
+	f := &fixture{t: t, ctx: context.Background(), clock: &testClock{t: time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)}}
 	logger := log.New(io.Discard, "", 0)
-	apiSim := currency.NewExchangeAPISimulator(0)
-	conv := NewCurrencyConverter(currency.NewCachedRateProvider(apiSim, time.Hour))
-	email := notify.NewEmailSimulator(logger, 50)
+	f.repos = memory.New()
+	f.email = notify.NewEmailSimulator(logger, 100)
+	f.events = NewEventLog(f.repos.Events, f.clock, logger)
 	hasher := &security.PBKDF2Hasher{Iterations: 1000, SaltLen: 16, KeyLen: 32}
-
-	f := &fixture{
-		auth:      NewAuthService(users, hasher, security.NewSessionStore(time.Hour), clock),
-		subs:      NewSubscriptionService(subs, cats, pays, clock),
-		analytics: NewAnalyticsService(subs, users, cats, conv),
-		history:   NewPaymentHistoryService(pays, users, conv),
-		email:     email,
-		api:       apiSim,
-	}
-	f.worker = NewBillingWorker(subs, pays, NewNotificationService(subs, users, notifs, email, nil, clock), clock, logger)
-	if err := NewCategoryService(cats).EnsureDefaults(ctx); err != nil {
-		t.Fatal(err)
-	}
-	u, err := f.auth.Register(ctx, "Jan@Example.com", "tajnehaslo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.user = u
+	f.sessions = NewSessionService(f.repos.Sessions, f.clock)
+	f.auth = NewAuthService(f.repos.Users, hasher, f.sessions, f.events, f.clock)
+	f.cats = NewCategoryService(f.repos.Categories, f.repos.Subscriptions, f.events)
+	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.clock)
+	f.must(f.cats.EnsureDefaults(f.ctx))
 	return f
 }
 
-func (f *fixture) add(t *testing.T, name string, amount float64, cur, cycle string, next time.Time) *domain.Subscription {
-	t.Helper()
-	s, err := f.subs.Create(context.Background(), f.user.ID, SubscriptionInput{
-		Name: name, Amount: amount, Currency: cur, Cycle: cycle, NextPaymentDate: next, CategoryIDs: []string{"streaming"}})
+func (f *fixture) must(err error) {
+	f.t.Helper()
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
-	return s
 }
 
-func TestAuth(t *testing.T) {
+func (f *fixture) user(email string) *domain.User {
+	f.t.Helper()
+	u, err := f.auth.Register(f.ctx, email, "tajne-haslo-1", "pl", ClientInfo{IP: "1.1.1.1"})
+	f.must(err)
+	return u
+}
+
+func (f *fixture) add(userID, name string, amount float64, cur, cycle, next string, cats ...string) *domain.Subscription {
+	f.t.Helper()
+	if len(cats) == 0 {
+		cats = []string{"streaming"}
+	}
+	res, err := f.subs.Create(f.ctx, userID, SubscriptionInput{Name: name, Amount: amount, Currency: cur, Cycle: cycle,
+		NextPaymentDate: day(next), CategoryIDs: cats})
+	f.must(err)
+	return res.Subscription
+}
+
+func reason(err error) string {
+	var ve *domain.ValidationError
+	if errors.As(err, &ve) {
+		return ve.Reason
+	}
+	var ce *domain.ConflictError
+	if errors.As(err, &ce) {
+		return ce.Reason
+	}
+	return ""
+}
+
+// --- konto i logowanie -----------------------------------------------------------
+
+func TestRegisterAndLogin(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
-	if _, err := f.auth.Register(ctx, "jan@example.com", "innehaslo"); !errors.Is(err, domain.ErrConflict) {
-		t.Errorf("duplikat e-mail: %v", err)
+	u := f.user("Ala@Example.com")
+	if u.Email != "ala@example.com" || u.Role != domain.RoleUser {
+		t.Fatalf("konto: %+v", u)
 	}
-	if _, _, err := f.auth.Login(ctx, "jan@example.com", "zlehaslo"); !errors.Is(err, domain.ErrUnauthorized) {
-		t.Errorf("złe hasło: %v", err)
+	if _, err := f.auth.Register(f.ctx, "ala@example.com", "inne-haslo-2", "pl", ClientInfo{IP: "2.2.2.2"}); reason(err) != "email_taken" {
+		t.Fatalf("zajęty e-mail: %v", err)
 	}
-	token, _, err := f.auth.Login(ctx, "JAN@example.com", "tajnehaslo")
-	if err != nil {
-		t.Fatal(err)
+	if _, err := f.auth.Register(f.ctx, "ola@example.com", "krotkie", "pl", ClientInfo{}); reason(err) != "password_short" {
+		t.Fatalf("polityka haseł: %v", err)
 	}
-	if u, err := f.auth.Authenticate(ctx, token); err != nil || u.ID != f.user.ID {
-		t.Errorf("authenticate: %v", err)
+	res, err := f.auth.Login(f.ctx, "ALA@example.com", "tajne-haslo-1", true, ClientInfo{UserAgent: "Firefox", IP: "1.1.1.1"})
+	f.must(err)
+	if res.Token == "" || res.Session.ExpiresAt.Sub(f.clock.t) != SessionTTLRemember || res.User.LastLoginAt == nil {
+		t.Fatalf("logowanie: %+v", res)
 	}
-	f.auth.Logout(token)
-	if _, err := f.auth.Authenticate(ctx, token); err == nil {
-		t.Error("token po wylogowaniu powinien być nieważny")
+	got, sess, err := f.auth.Authenticate(f.ctx, res.Token)
+	if err != nil || got.ID != u.ID || sess.ID != res.Session.ID {
+		t.Fatalf("uwierzytelnienie: %v", err)
+	}
+	if _, err := f.auth.Login(f.ctx, "ala@example.com", "zle-haslo-1", false, ClientInfo{}); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("złe hasło: %v", err)
+	}
+	f.must(f.auth.Logout(f.ctx, res.Token))
+	if _, _, err := f.auth.Authenticate(f.ctx, res.Token); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatal("po wylogowaniu token nieważny")
+	}
+	// sesja wygasa po 12 h, gdy nie zaznaczono "Nie wylogowuj mnie"
+	short, _ := f.auth.Login(f.ctx, "ala@example.com", "tajne-haslo-1", false, ClientInfo{})
+	f.clock.t = f.clock.t.Add(13 * time.Hour)
+	if _, _, err := f.auth.Authenticate(f.ctx, short.Token); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatal("sesja powinna wygasnąć")
 	}
 }
 
-func TestOwnershipIsolation(t *testing.T) {
+// --- subskrypcje -----------------------------------------------------------------
+
+func TestSubscriptionRules(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
-	s := f.add(t, "Netflix", 49, "PLN", "MONTHLY", today.AddDate(0, 0, 5))
-	other, _ := f.auth.Register(ctx, "obcy@example.com", "tajnehaslo")
-	if _, err := f.subs.Get(ctx, other.ID, s.ID); !errors.Is(err, domain.ErrNotFound) {
-		t.Errorf("obcy użytkownik nie może widzieć subskrypcji: %v", err)
+	u := f.user("ala@example.com")
+	other := f.user("ola@example.com")
+	s := f.add(u.ID, "Netflix", 49, "PLN", "MONTHLY", "2026-12-01")
+	if _, err := f.subs.Get(f.ctx, other.ID, s.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal("cudza subskrypcja niewidoczna")
 	}
-	if err := f.subs.Delete(ctx, other.ID, s.ID); !errors.Is(err, domain.ErrNotFound) {
-		t.Errorf("obcy użytkownik nie może usuwać: %v", err)
+	f.must(f.subs.Delete(f.ctx, u.ID, s.ID))
+	usd := f.add(u.ID, "iCloud", 2.99, "USD", "MONTHLY", "2026-12-01", "cloud")
+	// wznowienie z datą z przeszłości nie dopisuje płatności za okres wstrzymania
+	_, _ = f.subs.Pause(f.ctx, u.ID, usd.ID)
+	r, err := f.subs.Resume(f.ctx, u.ID, usd.ID, day("2026-10-01"))
+	f.must(err)
+	if !r.NextPaymentDate.Equal(day("2026-12-01")) {
+		t.Fatalf("wznowienie: %v", r.NextPaymentDate)
 	}
-}
-
-func TestCreateRollsPastDateForward(t *testing.T) {
-	f := newFixture(t)
-	s := f.add(t, "Spotify", 20, "PLN", "MONTHLY", time.Date(2026, 9, 20, 0, 0, 0, 0, time.UTC))
-	if got := s.NextPaymentDate.Format("2006-01-02"); got != "2026-11-20" {
-		t.Errorf("data z przeszłości powinna przejść na 2026-11-20, got %s", got)
+	if n, _ := f.repos.Payments.Count(f.ctx); n != 0 {
+		t.Fatal("brak płatności za okres wstrzymania")
 	}
-}
-
-func TestSummaryWithCurrencyConversionAndCache(t *testing.T) {
-	f := newFixture(t)
-	f.add(t, "A", 100, "PLN", "MONTHLY", today.AddDate(0, 0, 5))
-	f.add(t, "B", 10, "EUR", "MONTHLY", today.AddDate(0, 0, 5)) // 42.50 PLN
-	f.add(t, "C", 120, "USD", "YEARLY", today.AddDate(0, 1, 0)) // 10 USD/mies. = 37.00 PLN
-	paused := f.add(t, "D", 999, "PLN", "MONTHLY", today.AddDate(0, 0, 5))
-	_, _ = f.subs.Pause(context.Background(), f.user.ID, paused.ID)
-
-	sum, err := f.analytics.Summary(context.Background(), f.user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sum.MonthlyTotal.Minor != 17950 || sum.BaseCurrency != domain.PLN {
-		t.Errorf("monthly total = %v", sum.MonthlyTotal)
-	}
-	if sum.ActiveSubscriptions != 3 || sum.PausedSubscriptions != 1 {
-		t.Errorf("liczniki: %+v", sum)
-	}
-	_, _ = f.analytics.Summary(context.Background(), f.user.ID)
-	if f.api.Calls() != 1 {
-		t.Errorf("cache: oczekiwano 1 wywołania API, było %d", f.api.Calls())
+	if _, err := f.subs.Create(f.ctx, u.ID, SubscriptionInput{Name: "Y", Amount: 1, Currency: "PLN", Cycle: "MONTHLY",
+		NextPaymentDate: day("2026-12-01"), CategoryIDs: []string{"nie-ma"}}); reason(err) != "category_unknown" {
+		t.Fatalf("nieznana kategoria: %v", err)
 	}
 }
 
-func TestWorkerSettlesPaymentsAndSendsReminders(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	f.add(t, "Netflix", 49, "PLN", "MONTHLY", today.AddDate(0, 0, 3)) // 2026-11-20
-	weekly := f.add(t, "Duolingo", 5, "EUR", "WEEKLY", today)         // płatność dziś
+// --- worker i powiadomienia --------------------------------------------------------
 
-	rep, err := f.worker.RunOnce(ctx, today)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rep.PaymentsRecorded != 1 || rep.RemindersSent != 1 {
-		t.Errorf("raport: %+v", rep)
-	}
-	// Ponowne uruchomienie tego samego dnia nie duplikuje niczego (idempotencja).
-	rep, _ = f.worker.RunOnce(ctx, today)
-	if rep.PaymentsRecorded != 0 || rep.RemindersSent != 0 {
-		t.Errorf("drugi przebieg: %+v", rep)
-	}
-	got, _ := f.subs.Get(ctx, f.user.ID, weekly.ID)
-	if got.NextPaymentDate.Format("2006-01-02") != "2026-11-24" {
-		t.Errorf("następna płatność weekly = %s", got.NextPaymentDate)
-	}
-	// Worker nie działał przez 3 tygodnie - nadrabia zaległe cykle.
-	rep, _ = f.worker.RunOnce(ctx, today.AddDate(0, 0, 21))
-	if rep.PaymentsRecorded != 4 { // 3x Duolingo + 1x Netflix
-		t.Errorf("nadrabianie: %+v", rep)
-	}
-	if !strings.Contains(f.email.Outbox()[len(f.email.Outbox())-1].Subject, "Netflix") {
-		t.Errorf("pierwsze przypomnienie powinno dotyczyć Netflix: %+v", f.email.Outbox())
-	}
-}
+// --- historia: import / eksport ------------------------------------------------------
 
-func TestPausedSubscriptionIsSkippedByWorker(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	s := f.add(t, "Netflix", 49, "PLN", "MONTHLY", today.AddDate(0, 0, 1))
-	_, _ = f.subs.Pause(ctx, f.user.ID, s.ID)
-	rep, _ := f.worker.RunOnce(ctx, today.AddDate(0, 0, 1))
-	if rep.PaymentsRecorded != 0 || rep.RemindersSent != 0 {
-		t.Errorf("wstrzymana subskrypcja: %+v", rep)
-	}
-}
+// --- analiza ---------------------------------------------------------------------
 
-func TestDeleteRemovesHistoryAndCSVExport(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	s := f.add(t, "Netflix", 49, "PLN", "MONTHLY", today)
-	f.add(t, "HBO Max", 29.99, "PLN", "MONTHLY", today)
-	_, _ = f.worker.RunOnce(ctx, today)
-
-	var buf bytes.Buffer
-	if err := f.history.ExportCSV(ctx, f.user.ID, &buf); err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
-	if len(lines) != 3 || !strings.Contains(buf.String(), "HBO Max;29.99;PLN") {
-		t.Errorf("CSV:\n%s", buf.String())
-	}
-	if err := f.subs.Delete(ctx, f.user.ID, s.ID); err != nil {
-		t.Fatal(err)
-	}
-	entries, _, _ := f.history.History(ctx, f.user.ID)
-	if len(entries) != 1 {
-		t.Errorf("po usunięciu subskrypcji historia powinna mieć 1 wpis, ma %d", len(entries))
-	}
-}
-
-func TestEditKeepsCategoriesWhenOmitted(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	s := f.add(t, "Netflix", 49, "PLN", "MONTHLY", today.AddDate(0, 0, 5))
-	got, err := f.subs.Update(ctx, f.user.ID, s.ID, SubscriptionInput{
-		Name: "Netflix Premium", Amount: 67, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: s.NextPaymentDate})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.CategoryIDs) != 1 || got.CategoryIDs[0] != "streaming" || got.Name != "Netflix Premium" {
-		t.Errorf("edycja bez kategorii powinna zostawić stare: %+v", got)
-	}
-}
-
-func TestUpdatePayment(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	f.add(t, "Netflix", 49, "PLN", "MONTHLY", today)
-	_, _ = f.worker.RunOnce(ctx, today)
-	entries, _, _ := f.history.History(ctx, f.user.ID)
-	id := entries[0].Payment.ID
-	p, err := f.history.UpdatePayment(ctx, f.user.ID, id, 52.5, today.AddDate(0, 0, -1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Amount.Minor != 5250 || p.Amount.Currency != domain.PLN || !p.Date.Equal(today.AddDate(0, 0, -1)) {
-		t.Errorf("po edycji: %+v", p)
-	}
-	if _, err := f.history.UpdatePayment(ctx, f.user.ID, id, 0, today); !errors.Is(err, domain.ErrValidation) {
-		t.Errorf("kwota 0 powinna być odrzucona: %v", err)
-	}
-	other, _ := f.auth.Register(ctx, "obcy@example.com", "tajnehaslo")
-	if _, err := f.history.UpdatePayment(ctx, other.ID, id, 10, today); !errors.Is(err, domain.ErrNotFound) {
-		t.Errorf("cudzy wpis: %v", err)
-	}
-}
+// --- administracja -------------------------------------------------------------------

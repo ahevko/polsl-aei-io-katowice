@@ -1,5 +1,3 @@
-// Package service - warstwa logiki biznesowej. Serwisy realizują przypadki
-// użycia, korzystając z modelu domenowego i kontraktów repozytoriów.
 package service
 
 import (
@@ -7,90 +5,109 @@ import (
 	"errors"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
 )
 
-// AuthService - UC: Zarejestruj konto, Zaloguj się, Wyloguj się,
-// Ustaw walutę domyślną (WF-05).
+// LoginResult - wynik poprawnego logowania.
+type LoginResult struct {
+	Token   string
+	Session *domain.Session
+	User    *domain.User
+}
+
+// AuthService - UC: Zarejestruj konto (include: Waliduj dane konta),
+// Zaloguj się, Wyloguj się (WF-05).
 type AuthService struct {
 	users    repository.UserRepository
 	hasher   security.PasswordHasher
-	sessions *security.SessionStore
+	sessions *SessionService
+	events   *EventLog
 	clock    Clock
 }
 
 // NewAuthService - wstrzykiwanie zależności przez konstruktor.
-func NewAuthService(users repository.UserRepository, hasher security.PasswordHasher, sessions *security.SessionStore, clock Clock) *AuthService {
-	return &AuthService{users: users, hasher: hasher, sessions: sessions, clock: clock}
+func NewAuthService(users repository.UserRepository, hasher security.PasswordHasher, sessions *SessionService, events *EventLog, clock Clock) *AuthService {
+	return &AuthService{users: users, hasher: hasher, sessions: sessions, events: events, clock: clock}
 }
 
-// Register tworzy konto; zajęty e-mail jest odrzucany (ErrConflict).
-func (s *AuthService) Register(ctx context.Context, email, password string) (*domain.User, error) {
+// Register tworzy konto zwykłego użytkownika; zajęty e-mail jest odrzucany.
+func (s *AuthService) Register(ctx context.Context, email, password, language string, info ClientInfo) (*domain.User, error) {
 	email = domain.NormalizeEmail(email)
 	if err := domain.ValidateEmail(email); err != nil { // UC "Waliduj dane konta"
 		return nil, err
 	}
-	if err := domain.ValidatePassword(password); err != nil {
+	if err := domain.ValidatePassword(password, email); err != nil {
 		return nil, err
 	}
 	if _, err := s.users.GetByEmail(ctx, email); err == nil {
-		return nil, domain.ErrConflict
+		return nil, domain.NewConflict("email_taken", "konto z tym adresem e-mail już istnieje")
 	}
 	hash, err := s.hasher.Hash(password)
 	if err != nil {
 		return nil, err
 	}
-	u, err := domain.NewUser(email, hash, s.clock.Now())
+	u, err := domain.NewUser(email, hash, language, s.clock.Now())
 	if err != nil {
 		return nil, err
 	}
 	if err := s.users.Add(ctx, u); err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return nil, domain.NewConflict("email_taken", "konto z tym adresem e-mail już istnieje")
+		}
 		return nil, err
 	}
+	s.events.Info(ctx, EventRegistered, notify.MaskEmail(email), "nowe konto użytkownika")
 	return u, nil
 }
 
-// Login weryfikuje dane i wydaje token sesji.
-func (s *AuthService) Login(ctx context.Context, email, password string) (string, *domain.User, error) {
-	u, err := s.users.GetByEmail(ctx, domain.NormalizeEmail(email))
-	if errors.Is(err, domain.ErrNotFound) || (err == nil && !s.hasher.Verify(password, u.PasswordHash)) {
-		return "", nil, domain.ErrUnauthorized
+// Login weryfikuje dane i zakłada sesję.
+func (s *AuthService) Login(ctx context.Context, email, password string, remember bool, info ClientInfo) (*LoginResult, error) {
+	email = domain.NormalizeEmail(email)
+	u, err := s.users.GetByEmail(ctx, email)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return nil, err
 	}
-	if err != nil {
-		return "", nil, err
-	}
-	token, err := s.sessions.Issue(u.ID)
-	if err != nil {
-		return "", nil, err
-	}
-	return token, u, nil
-}
-
-// Logout unieważnia token.
-func (s *AuthService) Logout(token string) { s.sessions.Revoke(token) }
-
-// Authenticate zwraca zalogowanego użytkownika na podstawie tokenu.
-func (s *AuthService) Authenticate(ctx context.Context, token string) (*domain.User, error) {
-	id, ok := s.sessions.Resolve(token)
-	if !ok {
+	if u == nil || !s.hasher.Verify(password, u.PasswordHash) {
+		s.events.Warn(ctx, EventLoginFailed, notify.MaskEmail(email), "nieudane logowanie z IP %s", info.IP)
 		return nil, domain.ErrUnauthorized
 	}
-	u, err := s.users.GetByID(ctx, id)
-	if err != nil {
-		return nil, domain.ErrUnauthorized
+	if u.Blocked {
+		return nil, domain.ErrAccountLocked
 	}
-	return u, nil
-}
-
-// SetBaseCurrency - UC "Ustaw walutę domyślną".
-func (s *AuthService) SetBaseCurrency(ctx context.Context, userID string, c domain.Currency) (*domain.User, error) {
-	u, err := s.users.GetByID(ctx, userID)
+	u.RecordLogin(s.clock.Now())
+	if err := s.users.Update(ctx, u); err != nil {
+		return nil, err
+	}
+	token, sess, err := s.sessions.Create(ctx, u.ID, remember, info)
 	if err != nil {
 		return nil, err
 	}
-	if err := u.ChangeBaseCurrency(c); err != nil {
-		return nil, err
+	return &LoginResult{Token: token, Session: sess, User: u}, nil
+}
+
+// Logout unieważnia sesję.
+func (s *AuthService) Logout(ctx context.Context, token string) error {
+	return s.sessions.Revoke(ctx, token)
+}
+
+// Authenticate zwraca zalogowanego użytkownika i jego sesję na podstawie tokenu.
+func (s *AuthService) Authenticate(ctx context.Context, token string) (*domain.User, *domain.Session, error) {
+	sess, err := s.sessions.Resolve(ctx, token)
+	if err != nil {
+		return nil, nil, err
 	}
-	return u, s.users.Update(ctx, u)
+	u, err := s.users.GetByID(ctx, sess.UserID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, nil, domain.ErrUnauthorized
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if u.Blocked {
+		_ = s.sessions.RevokeAll(ctx, u.ID, "")
+		return nil, nil, domain.ErrAccountLocked
+	}
+	return u, sess, nil
 }

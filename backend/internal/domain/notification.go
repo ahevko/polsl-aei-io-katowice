@@ -5,23 +5,45 @@ import (
 	"time"
 )
 
-// Notification - zapis wysłanego przypomnienia (zapobiega duplikatom, WF-02).
+// NotificationKind - rodzaj powiadomienia.
+type NotificationKind string
+
+const (
+	KindReminder NotificationKind = "REMINDER" // przypomnienie o płatności (WF-02)
+	KindSupport  NotificationKind = "SUPPORT"  // odpowiedź na zgłoszenie
+	KindSystem   NotificationKind = "SYSTEM"   // komunikat systemowy
+)
+
+// Channel - kanał powiadomienia (diagram "Powiadomienia": e-mail / push).
+type Channel string
+
+const (
+	ChannelEmail Channel = "EMAIL"
+	ChannelPush  Channel = "PUSH" // powiadomienie w aplikacji (ikona dzwonka)
+)
+
+// Notification - wysłane powiadomienie. Wpisy kanału PUSH użytkownik widzi
+// w aplikacji, wpisy EMAIL są rejestrem wysłanych wiadomości. DedupeKey
+// chroni przed wysłaniem tego samego przypomnienia dwa razy.
 type Notification struct {
-	ID             string    `json:"id"`
-	UserID         string    `json:"userId"`
-	SubscriptionID string    `json:"subscriptionId"`
-	PaymentDate    time.Time `json:"paymentDate"`
-	DaysBefore     int       `json:"daysBefore"`
-	Channel        string    `json:"channel"`
-	SentAt         time.Time `json:"sentAt"`
+	ID             string           `json:"id"`
+	UserID         string           `json:"userId"`
+	SubscriptionID string           `json:"subscriptionId,omitempty"`
+	Kind           NotificationKind `json:"kind"`
+	Channel        Channel          `json:"channel"`
+	PaymentDate    *time.Time       `json:"paymentDate,omitempty"`
+	DaysBefore     int              `json:"daysBefore"`
+	Title          string           `json:"title"`
+	Body           string           `json:"body"`
+	SentAt         time.Time        `json:"sentAt"`
+	ReadAt         *time.Time       `json:"readAt,omitempty"`
+	DedupeKey      string           `json:"-"`
 }
 
-// Key - klucz unikalności przypomnienia.
-func (n Notification) Key() string {
-	return NotificationKey(n.SubscriptionID, n.PaymentDate, n.DaysBefore)
-}
+// IsRead - czy użytkownik przeczytał powiadomienie.
+func (n *Notification) IsRead() bool { return n.ReadAt != nil }
 
-// NotificationKey buduje klucz unikalności bez tworzenia encji.
-func NotificationKey(subID string, paymentDate time.Time, daysBefore int) string {
-	return fmt.Sprintf("%s|%s|%d", subID, paymentDate.Format("2006-01-02"), daysBefore)
+// NotificationKey buduje klucz unikalności przypomnienia.
+func NotificationKey(subID string, paymentDate time.Time, daysBefore int, ch Channel) string {
+	return fmt.Sprintf("%s|%s|%d|%s", subID, paymentDate.Format("2006-01-02"), daysBefore, ch)
 }

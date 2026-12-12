@@ -1,93 +1,101 @@
-// Package memory - implementacja repozytoriów w pamięci operacyjnej
-// z opcjonalnym zapisem migawki do pliku JSON (uproszczona "baza danych"
-// prototypu #1).
+// Package memory - implementacja repozytoriów w pamięci operacyjnej.
+// Używana w testach jednostkowych serwisów oraz do szybkiego uruchomienia
+// aplikacji bez bazy danych (flaga -db memory). Dane znikają po restarcie.
 package memory
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
+	"sort"
 	"sync"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
 )
-
-// snapshot - całość danych zapisywana do pliku.
-type snapshot struct {
-	Users         map[string]domain.User         `json:"users"`
-	Subscriptions map[string]domain.Subscription `json:"subscriptions"`
-	Categories    map[string]domain.Category     `json:"categories"`
-	Payments      map[string]domain.Payment      `json:"payments"`
-	Notifications map[string]domain.Notification `json:"notifications"`
-}
 
 // Store - współdzielony magazyn danych wszystkich repozytoriów in-memory.
 // Dostęp chroniony muteksem (Worker działa równolegle z obsługą żądań HTTP).
 type Store struct {
-	mu       sync.RWMutex
-	data     snapshot
-	filePath string
+	mu            sync.RWMutex
+	users         map[string]domain.User
+	subscriptions map[string]domain.Subscription
+	categories    map[string]domain.Category
+	payments      map[string]domain.Payment
+	notifications map[string]domain.Notification
+	currencies    map[domain.Currency]domain.CurrencyRate
+	sessions      map[string]domain.Session
+	events        []domain.SystemEvent
 }
 
-// NewStore tworzy magazyn; gdy filePath != "" dane są wczytywane z pliku
-// i zapisywane do niego po każdej modyfikacji.
-func NewStore(filePath string) (*Store, error) {
-	s := &Store{filePath: filePath, data: snapshot{
-		Users:         map[string]domain.User{},
-		Subscriptions: map[string]domain.Subscription{},
-		Categories:    map[string]domain.Category{},
-		Payments:      map[string]domain.Payment{},
-		Notifications: map[string]domain.Notification{},
-	}}
-	if filePath == "" {
-		return s, nil
+// NewStore tworzy pusty magazyn.
+func NewStore() *Store {
+	return &Store{
+		users:         map[string]domain.User{},
+		subscriptions: map[string]domain.Subscription{},
+		categories:    map[string]domain.Category{},
+		payments:      map[string]domain.Payment{},
+		notifications: map[string]domain.Notification{},
+		currencies:    map[domain.Currency]domain.CurrencyRate{},
+		sessions:      map[string]domain.Session{},
 	}
-	raw, err := os.ReadFile(filePath)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(raw, &s.data); err != nil {
-		return nil, fmt.Errorf("plik danych %s jest uszkodzony: %w", filePath, err)
-	}
-	return s, nil
 }
 
-// write wykonuje modyfikację pod blokadą i utrwala dane.
-func (s *Store) write(fn func(d *snapshot) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := fn(&s.data); err != nil {
-		return err
+// New zwraca komplet repozytoriów działających na jednym magazynie.
+func New() repository.Repositories {
+	s := NewStore()
+	return repository.Repositories{
+		Users:         &UserRepository{s},
+		Subscriptions: &SubscriptionRepository{s},
+		Categories:    &CategoryRepository{s},
+		Payments:      &PaymentRepository{s},
+		Notifications: &NotificationRepository{s},
+		Currencies:    &CurrencyRepository{s},
+		Sessions:      &SessionRepository{s},
+		Events:        &EventRepository{s},
+		Close:         func() error { return nil },
 	}
-	return s.persistLocked()
 }
 
-// read wykonuje odczyt pod blokadą współdzieloną.
-func (s *Store) read(fn func(d *snapshot)) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	fn(&s.data)
+// --- kopie, żeby wywołujący nie modyfikował danych magazynu -------------------
+
+func cloneUser(u domain.User) *domain.User {
+	u.ReminderDays = append([]int(nil), u.ReminderDays...)
+	if u.LastLoginAt != nil {
+		t := *u.LastLoginAt
+		u.LastLoginAt = &t
+	}
+	return &u
 }
 
-func (s *Store) persistLocked() error {
-	if s.filePath == "" {
-		return nil
+func cloneSub(s domain.Subscription) *domain.Subscription {
+	s.CategoryIDs = append([]string(nil), s.CategoryIDs...)
+	return &s
+}
+
+func cloneCategory(c domain.Category) domain.Category {
+	m := make(map[string]string, len(c.Translations))
+	for k, v := range c.Translations {
+		m[k] = v
 	}
-	raw, err := json.MarshalIndent(s.data, "", "  ")
-	if err != nil {
-		return err
+	c.Translations = m
+	return c
+}
+
+func cloneNotification(n domain.Notification) *domain.Notification {
+	if n.ReadAt != nil {
+		t := *n.ReadAt
+		n.ReadAt = &t
 	}
-	if dir := filepath.Dir(s.filePath); dir != "" {
-		_ = os.MkdirAll(dir, 0o755)
+	if n.PaymentDate != nil {
+		t := *n.PaymentDate
+		n.PaymentDate = &t
 	}
-	tmp := s.filePath + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
+	return &n
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
 	}
-	return os.Rename(tmp, s.filePath) // zapis atomowy
+	sort.Strings(keys)
+	return keys
 }

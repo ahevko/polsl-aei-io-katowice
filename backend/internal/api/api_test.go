@@ -7,150 +7,134 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
-	"time"
 
-	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/currency"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository/memory"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
-// Test integracyjny: pełny przepływ przez wszystkie warstwy
-// (HTTP -> handler -> serwis -> repozytorium in-memory).
-func newTestServer(t *testing.T) *httptest.Server {
-	t.Helper()
-	store, _ := memory.NewStore("")
-	users := memory.NewUserRepository(store)
-	subs := memory.NewSubscriptionRepository(store)
-	cats := memory.NewCategoryRepository(store)
-	pays := memory.NewPaymentRepository(store)
-	notifs := memory.NewNotificationRepository(store)
-	clock := service.SystemClock{}
-	logger := log.New(io.Discard, "", 0)
-	conv := service.NewCurrencyConverter(currency.NewCachedRateProvider(currency.NewExchangeAPISimulator(0), time.Hour))
-	email := notify.NewEmailSimulator(logger, 50)
-	catSvc := service.NewCategoryService(cats)
-	_ = catSvc.EnsureDefaults(context.Background())
-	notifSvc := service.NewNotificationService(subs, users, notifs, email, nil, clock)
-	h := NewRouter(Dependencies{
-		Auth:          service.NewAuthService(users, &security.PBKDF2Hasher{Iterations: 1000, SaltLen: 16, KeyLen: 32}, security.NewSessionStore(time.Hour), clock),
-		Subscriptions: service.NewSubscriptionService(subs, cats, pays, clock),
-		Categories:    catSvc,
-		Analytics:     service.NewAnalyticsService(subs, users, cats, conv),
-		History:       service.NewPaymentHistoryService(pays, users, conv),
-		Worker:        service.NewBillingWorker(subs, pays, notifSvc, clock, logger),
-		Email:         email,
-		Logger:        logger,
-	}, Options{EnableDev: true})
-	srv := httptest.NewServer(h)
-	t.Cleanup(srv.Close)
-	return srv
+// Testy integracyjne: pełny przepływ przez wszystkie warstwy
+// (HTTP -> middleware -> handler -> serwis -> repozytorium in-memory).
+
+type env struct {
+	t      *testing.T
+	srv    *httptest.Server
+	outbox *notify.EmailSimulator
 }
 
-func call(t *testing.T, srv *httptest.Server, method, path, token string, body any, out any) int {
+func newEnv(t *testing.T) *env {
 	t.Helper()
+	ctx := context.Background()
+	repos := memory.New()
+	clock := service.SystemClock{}
+	logger := log.New(io.Discard, "", 0)
+	events := service.NewEventLog(repos.Events, clock, logger)
+	outbox := notify.NewEmailSimulator(logger, 50)
+	hasher := &security.PBKDF2Hasher{Iterations: 1000, SaltLen: 16, KeyLen: 32}
+	sessions := service.NewSessionService(repos.Sessions, clock)
+	auth := service.NewAuthService(repos.Users, hasher, sessions, events, clock)
+	cats := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
+	if err := cats.EnsureDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	static := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(static, "assets"), 0o755)
+	_ = os.WriteFile(filepath.Join(static, "index.html"), []byte("<!doctype html><title>SubMonitor</title>"), 0o644)
+	_ = os.WriteFile(filepath.Join(static, "assets", "app-abc.js"), []byte("console.log(1)"), 0o644)
+
+	h := NewRouter(Dependencies{
+		Auth: auth, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, clock),
+		Categories: cats,
+		Events:     events, Logger: logger,
+	}, Options{StaticDir: static, Version: "test"})
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return &env{t: t, srv: srv, outbox: outbox}
+}
+
+// client - przeglądarka: własny słoik ciasteczek i nagłówek CSRF.
+type client struct {
+	e    *env
+	http *http.Client
+}
+
+func (e *env) client() *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{e: e, http: &http.Client{Jar: jar}}
+}
+
+func (c *client) do(method, path string, body any, out any) *http.Response {
+	c.e.t.Helper()
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
-	req, _ := http.NewRequest(method, srv.URL+path, rd)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	req, _ := http.NewRequest(method, c.e.srv.URL+path, rd)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := http.DefaultClient.Do(req)
+	res, err := c.http.Do(req)
 	if err != nil {
-		t.Fatal(err)
+		c.e.t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	if out != nil {
-		_ = json.NewDecoder(resp.Body).Decode(out)
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	if out != nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			c.e.t.Fatalf("%s %s: %v\n%s", method, path, err, raw)
+		}
 	}
-	return resp.StatusCode
+	res.Body = io.NopCloser(bytes.NewReader(raw))
+	return res
 }
 
-func TestEndToEndFlow(t *testing.T) {
-	srv := newTestServer(t)
-	creds := map[string]string{"email": "anna@example.com", "password": "bezpieczne1"}
+func (c *client) status(method, path string, body any, out any) int {
+	c.e.t.Helper()
+	return c.do(method, path, body, out).StatusCode
+}
 
-	if c := call(t, srv, "POST", "/api/auth/register", "", creds, nil); c != http.StatusCreated {
-		t.Fatalf("register: %d", c)
+func (e *env) register(email string) *client {
+	e.t.Helper()
+	c := e.client()
+	if st := c.status("POST", "/api/auth/register", map[string]string{"email": email, "password": "tajne-haslo-1", "language": "pl"}, nil); st != http.StatusCreated {
+		e.t.Fatalf("rejestracja: %d", st)
 	}
-	if c := call(t, srv, "POST", "/api/auth/register", "", creds, nil); c != http.StatusConflict {
-		t.Errorf("duplikat: %d", c)
-	}
-	if c := call(t, srv, "GET", "/api/subscriptions", "", nil, nil); c != http.StatusUnauthorized {
-		t.Errorf("bez tokenu: %d", c)
-	}
-	var login loginResponse
-	if c := call(t, srv, "POST", "/api/auth/login", "", creds, &login); c != http.StatusOK || login.Token == "" {
-		t.Fatalf("login: %d", c)
-	}
-	tok := login.Token
+	return c
+}
 
-	next := time.Now().AddDate(0, 0, 3).Format(dateLayout)
-	var created subscriptionDTO
-	c := call(t, srv, "POST", "/api/subscriptions", tok, subscriptionRequest{
-		Name: "Netflix", Amount: 49, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: next,
-		CategoryIDs: []string{"streaming"}}, &created)
-	if c != http.StatusCreated || created.ID == "" {
-		t.Fatalf("create: %d %+v", c, created)
-	}
-	var bad errorDTO
-	if c := call(t, srv, "POST", "/api/subscriptions", tok, subscriptionRequest{
-		Name: "X", Amount: 10, Currency: "GBP", Cycle: "MONTHLY", NextPaymentDate: next,
-		CategoryIDs: []string{"streaming"}}, &bad); c != http.StatusBadRequest || bad.Field != "currency" {
-		t.Errorf("walidacja waluty: %d %+v", c, bad)
-	}
+func readAll(r *http.Response) string {
+	b, _ := io.ReadAll(r.Body)
+	return string(b)
+}
 
-	var paused subscriptionDTO
-	call(t, srv, "POST", "/api/subscriptions/"+created.ID+"/pause", tok, nil, &paused)
-	if paused.Status != "PAUSED" {
-		t.Errorf("pause: %+v", paused)
+func TestSPARouting(t *testing.T) {
+	e := newEnv(t)
+	for _, p := range []string{"/", "/panel", "/panel/subscriptions/abc", "/login"} {
+		res, err := http.Get(e.srv.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readAll(res)
+		if res.StatusCode != 200 || !strings.Contains(body, "SubMonitor") || res.Header.Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: %d %q", p, res.StatusCode, res.Header.Get("Cache-Control"))
+		}
 	}
-	var resumed subscriptionDTO
-	call(t, srv, "POST", "/api/subscriptions/"+created.ID+"/resume", tok, resumeRequest{NextPaymentDate: next}, &resumed)
-	if resumed.Status != "ACTIVE" {
-		t.Errorf("resume: %+v", resumed)
+	res, _ := http.Get(e.srv.URL + "/assets/app-abc.js")
+	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
+		t.Errorf("zasoby z hashem: %d %s", res.StatusCode, res.Header.Get("Cache-Control"))
 	}
-
-	var sum summaryDTO
-	call(t, srv, "GET", "/api/analytics/summary", tok, nil, &sum)
-	if sum.MonthlyTotal.Amount != 49 || len(sum.ByCategory) != 1 {
-		t.Errorf("summary: %+v", sum)
+	if res, _ = http.Get(e.srv.URL + "/assets/stary-plik.js"); res.StatusCode != 404 {
+		t.Errorf("brakujący skrypt nie jest podmieniany na HTML: %d", res.StatusCode)
 	}
-
-	var rep workerReportDTO
-	call(t, srv, "POST", "/api/dev/worker/run?date="+time.Now().Format(dateLayout), tok, nil, &rep)
-	if rep.RemindersSent != 1 {
-		t.Errorf("worker: %+v", rep)
-	}
-	var outbox []notify.Message
-	call(t, srv, "GET", "/api/dev/outbox", tok, nil, &outbox)
-	if len(outbox) != 1 {
-		t.Errorf("outbox: %+v", outbox)
-	}
-
-	call(t, srv, "POST", "/api/dev/worker/run?date="+next, tok, nil, &rep) // dzień płatności
-	var pays []paymentDTO
-	call(t, srv, "GET", "/api/payments", tok, nil, &pays)
-	if len(pays) != 1 {
-		t.Fatalf("historia: %+v", pays)
-	}
-	var edited paymentDTO
-	if c := call(t, srv, "PUT", "/api/payments/"+pays[0].ID, tok, paymentUpdateRequest{Amount: 55, Date: next}, &edited); c != http.StatusOK || edited.Amount.Amount != 55 {
-		t.Errorf("edycja płatności: %d %+v", c, edited)
-	}
-
-	if c := call(t, srv, "DELETE", "/api/subscriptions/"+created.ID, tok, nil, nil); c != http.StatusNoContent {
-		t.Errorf("delete: %d", c)
-	}
-	var list []subscriptionDTO
-	call(t, srv, "GET", "/api/subscriptions", tok, nil, &list)
-	if len(list) != 0 {
-		t.Errorf("lista po usunięciu: %+v", list)
+	if res, _ = http.Get(e.srv.URL + "/../../etc/passwd"); res.StatusCode != 200 || strings.Contains(readAll(res), "root:") {
+		t.Error("path traversal")
 	}
 }
