@@ -1,28 +1,27 @@
 // Klienci zasobów REST API - odpowiadają kontrolerom (handlerom) backendu.
+import { queryString } from './httpClient'
 import type { HttpClient } from './httpClient'
 import type {
   Category,
-  CostSummary,
-  Currency,
-  EmailMessage,
-  LoginResponse,
-  Payment,
+  CurrencyRate,
+  NotificationItem,
+  SaveResult,
   Subscription,
   SubscriptionInput,
+  SubscriptionQuery,
   User,
-  WorkerReport,
-} from '../types'
+} from './types'
 
 export class AuthApi {
   private readonly http: HttpClient
   constructor(http: HttpClient) {
     this.http = http
   }
-  register(email: string, password: string) {
-    return this.http.post<User>('/auth/register', { email, password })
+  register(email: string, password: string, language: string) {
+    return this.http.post<User>('/auth/register', { email, password, language })
   }
-  login(email: string, password: string) {
-    return this.http.post<LoginResponse>('/auth/login', { email, password })
+  login(email: string, password: string, remember: boolean) {
+    return this.http.post<User>('/auth/login', { email, password, remember })
   }
   logout() {
     return this.http.post<void>('/auth/logout')
@@ -30,8 +29,24 @@ export class AuthApi {
   me() {
     return this.http.get<User>('/me')
   }
-  setBaseCurrency(currency: Currency) {
-    return this.http.put<User>('/me/currency', { currency })
+  requestPasswordReset(email: string) {
+    return this.http.post<void>('/auth/password-reset/request', { email })
+  }
+  confirmPasswordReset(email: string, code: string, newPassword: string) {
+    return this.http.post<void>('/auth/password-reset/confirm', { email, code, newPassword })
+  }
+}
+
+export class DictionaryApi {
+  private readonly http: HttpClient
+  constructor(http: HttpClient) {
+    this.http = http
+  }
+  categories() {
+    return this.http.get<Category[]>('/categories')
+  }
+  currencies() {
+    return this.http.get<CurrencyRate[]>('/currencies')
   }
 }
 
@@ -40,46 +55,56 @@ export class SubscriptionApi {
   constructor(http: HttpClient) {
     this.http = http
   }
-  list() {
-    return this.http.get<Subscription[]>('/subscriptions')
+  // filtrowanie i sortowanie po stronie serwera
+  list(query: SubscriptionQuery = {}) {
+    return this.http.get<Subscription[]>('/subscriptions' + queryString({ ...query }))
   }
-  categories() {
-    return this.http.get<Category[]>('/categories')
+  get(id: string) {
+    return this.http.get<Subscription>(`/subscriptions/${encodeURIComponent(id)}`)
   }
   create(input: SubscriptionInput) {
-    return this.http.post<Subscription>('/subscriptions', input)
+    return this.http.post<SaveResult>('/subscriptions', input)
   }
   update(id: string, input: SubscriptionInput) {
-    return this.http.put<Subscription>(`/subscriptions/${id}`, input)
+    return this.http.put<SaveResult>(`/subscriptions/${encodeURIComponent(id)}`, input)
   }
   remove(id: string) {
-    return this.http.delete(`/subscriptions/${id}`)
+    return this.http.delete(`/subscriptions/${encodeURIComponent(id)}`)
   }
   pause(id: string) {
-    return this.http.post<Subscription>(`/subscriptions/${id}/pause`)
+    return this.http.post<Subscription>(`/subscriptions/${encodeURIComponent(id)}/pause`)
   }
   resume(id: string, nextPaymentDate: string) {
-    return this.http.post<Subscription>(`/subscriptions/${id}/resume`, { nextPaymentDate })
+    return this.http.post<Subscription>(`/subscriptions/${encodeURIComponent(id)}/resume`, { nextPaymentDate })
   }
 }
 
-export class AnalyticsApi {
+export class NotificationApi {
   private readonly http: HttpClient
   constructor(http: HttpClient) {
     this.http = http
   }
-  summary() {
-    return this.http.get<CostSummary>('/analytics/summary')
+  list(opts: { unread?: boolean; channel?: 'EMAIL' | 'PUSH' | ''; limit?: number } = {}) {
+    return this.http.get<{ items: NotificationItem[]; unread: number }>(
+      '/notifications' + queryString({ unread: opts.unread ? 1 : undefined, channel: opts.channel, limit: opts.limit }),
+    )
   }
-  payments() {
-    return this.http.get<Payment[]>('/payments')
+  unreadCount() {
+    return this.http.get<{ unread: number }>('/notifications/unread-count')
   }
-  updatePayment(id: string, amount: number, date: string) {
-    return this.http.put<Payment>(`/payments/${id}`, { amount, date })
+  markRead(id: string) {
+    return this.http.post<void>(`/notifications/${encodeURIComponent(id)}/read`)
   }
-  exportCsv() {
-    return this.http.download('/payments/export.csv', 'historia-platnosci.csv')
+  markAllRead() {
+    return this.http.post<void>('/notifications/read-all')
   }
+}
+
+export interface CategoryPayload {
+  name: string
+  translations: Record<string, string>
+  color: string
+  position?: number
 }
 
 export class DevApi {
@@ -87,10 +112,8 @@ export class DevApi {
   constructor(http: HttpClient) {
     this.http = http
   }
-  runWorker(date: string) {
-    return this.http.post<WorkerReport>(`/dev/worker/run?date=${encodeURIComponent(date)}`)
-  }
-  outbox() {
-    return this.http.get<EmailMessage[]>('/dev/outbox')
+  /** Ręczne uruchomienie Workera (na czas prac nad prototypem). */
+  runWorker() {
+    return this.http.post<{ paymentsRecorded: number; remindersSent: number }>('/dev/worker/run')
   }
 }

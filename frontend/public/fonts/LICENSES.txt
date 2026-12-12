@@ -1,0 +1,5 @@
+Czcionki dołączone do aplikacji (podzbiór znaków łacińskich z polskimi literami):
+
+Inter (inter-*.woff)
+  Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+  Licencja: SIL Open Font License 1.1 - https://openfontlicense.org

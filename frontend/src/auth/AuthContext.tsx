@@ -1,104 +1,100 @@
-// AuthContext - stan sesji użytkownika (token + profil) dostępny w całej
+// AuthContext - stan sesji (zalogowany użytkownik) dostępny w całej
 // aplikacji; tworzy też klientów API (wstrzykiwanie zależności przez Context).
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+// Token sesji jest w ciasteczku HttpOnly - JavaScript go nie widzi.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { HttpClient } from '../api/httpClient'
-import { AnalyticsApi, AuthApi, DevApi, SubscriptionApi } from '../api/services'
-import type { Currency, User } from '../types'
-
-const TOKEN_KEY = 'subskrypcje.token'
-
-function loadToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY)
-  } catch {
-    return null
-  }
-}
-
-function saveToken(token: string | null) {
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token)
-    else localStorage.removeItem(TOKEN_KEY)
-  } catch {
-    /* przeglądarka bez localStorage - sesja tylko w pamięci */
-  }
-}
+import { AuthApi, DictionaryApi, DevApi, NotificationApi, SubscriptionApi } from '../api/services'
+import type { User } from '../api/types'
+import { useI18n } from '../i18n/I18nProvider'
 
 export interface Apis {
   auth: AuthApi
+  dictionary: DictionaryApi
   subscriptions: SubscriptionApi
-  analytics: AnalyticsApi
+  notifications: NotificationApi
   dev: DevApi
 }
 
 interface AuthState {
   user: User | null
   ready: boolean
+  /** Sesja wygasła w trakcie pracy - strona logowania pokaże komunikat. */
+  sessionExpired: boolean
   api: Apis
-  login: (email: string, password: string) => Promise<void>
-  register: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string, remember: boolean) => Promise<User>
+  register: (email: string, password: string) => Promise<User>
   logout: () => Promise<void>
-  setBaseCurrency: (c: Currency) => Promise<void>
+  setUser: (u: User) => void
+  /** Po usunięciu konta - sesji już nie ma na serwerze. */
+  forget: () => void
 }
 
 const AuthContext = createContext<AuthState | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(loadToken)
-  const [user, setUser] = useState<User | null>(null)
+  const { lang, setLanguage } = useI18n()
+  const [user, setUserState] = useState<User | null>(null)
   const [ready, setReady] = useState(false)
+  const [sessionExpired, setSessionExpired] = useState(false)
+  const userRef = useRef<User | null>(null)
 
-  const clearSession = useCallback(() => {
-    saveToken(null)
-    setToken(null)
-    setUser(null)
+  const setUser = useCallback((u: User | null) => {
+    userRef.current = u
+    setUserState(u)
   }, [])
 
   const api = useMemo<Apis>(() => {
-    const http = new HttpClient('/api', () => token, clearSession)
+    const http = new HttpClient('/api', () => {
+      if (userRef.current) setSessionExpired(true)
+      setUser(null)
+    })
     return {
       auth: new AuthApi(http),
+      dictionary: new DictionaryApi(http),
       subscriptions: new SubscriptionApi(http),
-      analytics: new AnalyticsApi(http),
+      notifications: new NotificationApi(http),
       dev: new DevApi(http),
     }
-  }, [token, clearSession])
+  }, [setUser])
 
-  // Odtworzenie sesji po odświeżeniu strony.
+  // Odtworzenie sesji po odświeżeniu strony (ciasteczko wysyła przeglądarka).
   useEffect(() => {
-    if (!token) {
-      setReady(true)
-      return
-    }
     api.auth
       .me()
-      .then(setUser)
-      .catch(clearSession)
+      .then((u) => {
+        setUser(u)
+        setLanguage(u.language)
+      })
+      .catch(() => setUser(null))
       .finally(() => setReady(true))
-  }, [token, api, clearSession])
+  }, [api, setUser, setLanguage])
 
   const value: AuthState = {
     user,
     ready,
+    sessionExpired,
     api,
-    async login(email, password) {
-      const res = await api.auth.login(email, password)
-      saveToken(res.token)
-      setToken(res.token)
-      setUser(res.user)
+    async login(email, password, remember) {
+      const u = await api.auth.login(email, password, remember)
+      setSessionExpired(false)
+      setUser(u)
+      setLanguage(u.language)
+      return u
     },
     async register(email, password) {
-      await api.auth.register(email, password)
-      await value.login(email, password)
+      const u = await api.auth.register(email, password, lang)
+      setSessionExpired(false)
+      setUser(u)
+      return u
     },
     async logout() {
       await api.auth.logout().catch(() => undefined)
-      clearSession()
+      setSessionExpired(false)
+      setUser(null)
     },
-    async setBaseCurrency(c) {
-      setUser(await api.auth.setBaseCurrency(c))
-    },
+    setUser,
+    forget: () => setUser(null),
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
@@ -108,4 +104,15 @@ export function useAuth(): AuthState {
   const ctx = useContext(AuthContext)
   if (!ctx) throw new Error('useAuth musi być użyte wewnątrz AuthProvider')
   return ctx
+}
+
+/** Klienci API (skrót). */
+export function useApi(): Apis {
+  return useAuth().api
+}
+
+/** Strona startowa dla roli: panel użytkownika albo panel administratora. */
+export function homeFor(user: User | null): string {
+  if (!user) return '/'
+  return user.role === 'ADMIN' ? '/admin' : '/panel'
 }

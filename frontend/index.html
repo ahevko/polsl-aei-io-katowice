@@ -3,9 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Subskrypcje - monitor wydatków</title>
+    <meta name="description" content="SubMonitor - wszystkie subskrypcje w jednym miejscu: terminy płatności, koszty miesięczne i roczne, przypomnienia. Bez reklam." />
+    <meta name="theme-color" content="#f6f7f9" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/inter-400.woff" as="font" type="font/woff" crossorigin />
+    <link rel="preload" href="/fonts/inter-600.woff" as="font" type="font/woff" crossorigin />
+    <!-- motyw i język ustawiane przed pierwszym renderem (bez "mignięcia"); plik zewnętrzny, bo CSP blokuje skrypty inline -->
+    <script src="/theme-init.js"></script>
+    <title>SubMonitor - monitor wydatków na subskrypcje</title>
   </head>
   <body>
+    <noscript>SubMonitor wymaga włączonej obsługi JavaScript. / SubMonitor requires JavaScript.</noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
