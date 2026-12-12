@@ -20,6 +20,7 @@ export interface NavItem {
 }
 
 export const USER_NAV: NavItem[] = [
+  { to: '/panel/subscriptions', label: 'nav.subscriptions', icon: 'layers' },
 ]
 
 export const USER_NAV_BOTTOM: NavItem[] = [
