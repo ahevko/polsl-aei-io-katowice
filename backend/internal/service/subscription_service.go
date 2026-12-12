@@ -31,12 +31,13 @@ type SubscriptionService struct {
 	subs       repository.SubscriptionRepository
 	categories repository.CategoryRepository
 	payments   repository.PaymentRepository
+	currencies *CurrencyService
 	clock      Clock
 }
 
 func NewSubscriptionService(subs repository.SubscriptionRepository, categories repository.CategoryRepository,
-	payments repository.PaymentRepository, clock Clock) *SubscriptionService {
-	return &SubscriptionService{subs: subs, categories: categories, payments: payments, clock: clock}
+	payments repository.PaymentRepository, currencies *CurrencyService, clock Clock) *SubscriptionService {
+	return &SubscriptionService{subs: subs, categories: categories, payments: payments, currencies: currencies, clock: clock}
 }
 
 // List - UC "Przeglądaj listę subskrypcji".
@@ -173,6 +174,9 @@ func (s *SubscriptionService) Resume(ctx context.Context, userID, id string, nex
 func (s *SubscriptionService) parse(ctx context.Context, in SubscriptionInput, current domain.Currency) (domain.Money, domain.BillingCycle, error) {
 	cur, err := domain.ParseCurrency(in.Currency)
 	if err != nil {
+		return domain.Money{}, "", err
+	}
+	if err := s.currencies.RequireAvailable(ctx, cur, cur == current); err != nil {
 		return domain.Money{}, "", err
 	}
 	price, err := domain.NewMoney(in.Amount, cur)

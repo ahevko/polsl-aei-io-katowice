@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/api"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/currency"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
@@ -45,14 +46,24 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 
 	clock := service.SystemClock{}
 	events := service.NewEventLog(repos.Events, clock, logger)
+	rates := currency.NewCachedRateProvider(currency.NewDictionaryProvider(repos.Currencies), 30*time.Minute)
+	var fetcher currency.RateFetcher
+	if cfg.Rates == "simulator" {
+		fetcher = currency.NewExchangeAPISimulator()
+	}
 
 	// --- Warstwa logiki biznesowej ---
 	hasher := security.NewPBKDF2Hasher()
+	currencies := service.NewCurrencyService(repos.Currencies, rates, fetcher, events, clock)
+	converter := service.NewCurrencyConverter(rates)
 	sessions := service.NewSessionService(repos.Sessions, clock)
 	authSvc := service.NewAuthService(repos.Users, hasher, sessions, events, clock)
 	categories := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
-	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, clock)
+	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, currencies, clock)
 
+	if err := currencies.EnsureDefaults(ctx); err != nil {
+		return err
+	}
 	if err := categories.EnsureDefaults(ctx); err != nil {
 		return err
 	}
@@ -69,7 +80,8 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	handler := api.NewRouter(api.Dependencies{
 		Auth: authSvc, Subscriptions: subs,
 		Categories: categories,
-		Events:     events, Logger: logger,
+		Currencies: currencies, Analytics: service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, converter, clock),
+		Events: events, Logger: logger,
 	}, api.Options{StaticDir: staticPath, CORSOrigin: cfg.DevCORS, SecureCookies: cfg.SecureCookies,
 		TrustProxy: cfg.TrustProxy, Version: Version})
 
@@ -88,7 +100,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	if strings.HasPrefix(shown, ":") {
 		shown = "localhost" + shown
 	}
-	logger.Printf("SubMonitor %s działa na http://%s", Version, shown)
+	logger.Printf("SubMonitor %s działa na http://%s (kursy walut: %s)", Version, shown, cfg.Rates)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

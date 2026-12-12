@@ -18,6 +18,8 @@ type Dependencies struct {
 	Auth          *service.AuthService
 	Subscriptions *service.SubscriptionService
 	Categories    *service.CategoryService
+	Currencies    *service.CurrencyService
+	Analytics     *service.AnalyticsService
 	Events        *service.EventLog
 	Logger        *log.Logger
 }
@@ -43,7 +45,8 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 
 	auth := &AuthHandler{auth: d.Auth}
 	subs := &SubscriptionHandler{subs: d.Subscriptions}
-	dict := &DictionaryHandler{categories: d.Categories}
+	dict := &DictionaryHandler{categories: d.Categories, currencies: d.Currencies}
+	an := &AnalyticsHandler{analytics: d.Analytics}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
@@ -62,6 +65,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 
 	// Słowniki
 	mux.HandleFunc("GET /api/categories", user(dict.Categories))
+	mux.HandleFunc("GET /api/currencies", user(dict.Currencies))
 
 	// Subskrypcje (diagram "Zarządzanie subskrypcjami")
 	mux.HandleFunc("GET /api/subscriptions", user(subs.List))
@@ -71,6 +75,9 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("DELETE /api/subscriptions/{id}", user(subs.Delete))
 	mux.HandleFunc("POST /api/subscriptions/{id}/pause", user(subs.Pause))
 	mux.HandleFunc("POST /api/subscriptions/{id}/resume", user(subs.Resume))
+
+	// Analiza (diagram "Analiza wydatków i historia płatności")
+	mux.HandleFunc("GET /api/analytics/summary", user(an.Summary))
 
 	mux.HandleFunc("/api/", apiNotFound) // nieznane endpointy API -> 404 w JSON
 

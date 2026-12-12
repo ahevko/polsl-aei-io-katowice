@@ -133,4 +133,83 @@ func toCategoryDTO(c domain.Category) categoryDTO {
 	return categoryDTO{ID: c.ID, Name: c.Name, Translations: tr, Color: c.Color, Position: c.Position, Protected: c.IsProtected()}
 }
 
+type currencyDTO struct {
+	Code      string    `json:"code"`
+	Rate      float64   `json:"rate"`
+	Active    bool      `json:"active"`
+	Source    string    `json:"source"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+func toCurrencyDTO(c domain.CurrencyRate) currencyDTO {
+	return currencyDTO{Code: string(c.Code), Rate: c.RatePLN, Active: c.Active, Source: c.Source, UpdatedAt: c.UpdatedAt}
+}
+
+type categoryCostDTO struct {
+	CategoryID   string   `json:"categoryId"`
+	CategoryName string   `json:"categoryName"`
+	Monthly      moneyDTO `json:"monthly"`
+}
+
+type subscriptionCostDTO struct {
+	SubscriptionID string   `json:"subscriptionId"`
+	Name           string   `json:"name"`
+	Amount         moneyDTO `json:"amount"`
+}
+
+type occurrenceDTO struct {
+	Date           string   `json:"date"`
+	SubscriptionID string   `json:"subscriptionId"`
+	Name           string   `json:"name"`
+	Amount         moneyDTO `json:"amount"`
+	Converted      moneyDTO `json:"converted"`
+	CategoryIDs    []string `json:"categoryIds"`
+}
+
+func toOccurrenceDTOs(list []service.Occurrence) []occurrenceDTO {
+	out := make([]occurrenceDTO, 0, len(list))
+	for _, o := range list {
+		out = append(out, occurrenceDTO{Date: o.Date.Format(dateLayout), SubscriptionID: o.Subscription.ID, Name: o.Subscription.Name,
+			Amount: toMoneyDTO(o.Subscription.Price), Converted: toMoneyDTO(o.Converted), CategoryIDs: o.Subscription.CategoryIDs})
+	}
+	return out
+}
+
+func toCategoryCostDTOs(list []service.CategoryCost) []categoryCostDTO {
+	out := make([]categoryCostDTO, 0, len(list))
+	for _, c := range list {
+		out = append(out, categoryCostDTO{c.CategoryID, c.CategoryName, toMoneyDTO(c.Monthly)})
+	}
+	return out
+}
+
+func toSubscriptionCostDTOs(list []service.SubscriptionCost) []subscriptionCostDTO {
+	out := make([]subscriptionCostDTO, 0, len(list))
+	for _, c := range list {
+		out = append(out, subscriptionCostDTO{c.SubscriptionID, c.Name, toMoneyDTO(c.Monthly)})
+	}
+	return out
+}
+
+type summaryDTO struct {
+	BaseCurrency        string                `json:"baseCurrency"`
+	MonthlyTotal        moneyDTO              `json:"monthlyTotal"`
+	YearlyTotal         moneyDTO              `json:"yearlyTotal"`
+	ActiveSubscriptions int                   `json:"activeSubscriptions"`
+	PausedSubscriptions int                   `json:"pausedSubscriptions"`
+	ByCategory          []categoryCostDTO     `json:"byCategory"`
+	TopSubscriptions    []subscriptionCostDTO `json:"topSubscriptions"`
+	Budget              moneyDTO              `json:"budget"`
+	Upcoming            []occurrenceDTO       `json:"upcoming"`
+	Next30Days          moneyDTO              `json:"next30Days"`
+}
+
+func toSummaryDTO(s *service.CostSummary) summaryDTO {
+	return summaryDTO{BaseCurrency: string(s.BaseCurrency), MonthlyTotal: toMoneyDTO(s.MonthlyTotal),
+		YearlyTotal: toMoneyDTO(s.YearlyTotal), ActiveSubscriptions: s.ActiveSubscriptions,
+		PausedSubscriptions: s.PausedSubscriptions, ByCategory: toCategoryCostDTOs(s.ByCategory),
+		TopSubscriptions: toSubscriptionCostDTOs(s.TopSubscriptions), Budget: toMoneyDTO(s.Budget),
+		Upcoming: toOccurrenceDTOs(s.Upcoming), Next30Days: toMoneyDTO(s.Next30Days)}
+}
+
 // --- panel administratora --------------------------------------------------------------

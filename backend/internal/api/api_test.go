@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/currency"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository/memory"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
@@ -36,11 +38,17 @@ func newEnv(t *testing.T) *env {
 	clock := service.SystemClock{}
 	logger := log.New(io.Discard, "", 0)
 	events := service.NewEventLog(repos.Events, clock, logger)
+	rates := currency.NewCachedRateProvider(currency.NewDictionaryProvider(repos.Currencies), time.Hour)
+	curr := service.NewCurrencyService(repos.Currencies, rates, currency.NewExchangeAPISimulator(), events, clock)
+	conv := service.NewCurrencyConverter(rates)
 	outbox := notify.NewEmailSimulator(logger, 50)
 	hasher := &security.PBKDF2Hasher{Iterations: 1000, SaltLen: 16, KeyLen: 32}
 	sessions := service.NewSessionService(repos.Sessions, clock)
 	auth := service.NewAuthService(repos.Users, hasher, sessions, events, clock)
 	cats := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
+	if err := curr.EnsureDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := cats.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -50,9 +58,10 @@ func newEnv(t *testing.T) *env {
 	_ = os.WriteFile(filepath.Join(static, "assets", "app-abc.js"), []byte("console.log(1)"), 0o644)
 
 	h := NewRouter(Dependencies{
-		Auth: auth, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, clock),
-		Categories: cats,
-		Events:     events, Logger: logger,
+		Auth: auth, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, curr, clock),
+		Categories: cats, Currencies: curr,
+		Analytics: service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, conv, clock),
+		Events:    events, Logger: logger,
 	}, Options{StaticDir: static, Version: "test"})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)

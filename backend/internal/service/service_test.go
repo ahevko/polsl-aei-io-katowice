@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/currency"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
@@ -32,11 +33,14 @@ type fixture struct {
 	clock    *testClock
 	repos    repository.Repositories
 	email    *notify.EmailSimulator
+	cache    *currency.CachedRateProvider
 	events   *EventLog
 	sessions *SessionService
 	auth     *AuthService
 	subs     *SubscriptionService
 	cats     *CategoryService
+	curr     *CurrencyService
+	analyt   *AnalyticsService
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -46,11 +50,16 @@ func newFixture(t *testing.T) *fixture {
 	f.repos = memory.New()
 	f.email = notify.NewEmailSimulator(logger, 100)
 	f.events = NewEventLog(f.repos.Events, f.clock, logger)
+	f.cache = currency.NewCachedRateProvider(currency.NewDictionaryProvider(f.repos.Currencies), time.Hour)
+	f.curr = NewCurrencyService(f.repos.Currencies, f.cache, currency.NewExchangeAPISimulator(), f.events, f.clock)
+	conv := NewCurrencyConverter(f.cache)
 	hasher := &security.PBKDF2Hasher{Iterations: 1000, SaltLen: 16, KeyLen: 32}
 	f.sessions = NewSessionService(f.repos.Sessions, f.clock)
 	f.auth = NewAuthService(f.repos.Users, hasher, f.sessions, f.events, f.clock)
 	f.cats = NewCategoryService(f.repos.Categories, f.repos.Subscriptions, f.events)
-	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.clock)
+	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.curr, f.clock)
+	f.analyt = NewAnalyticsService(f.repos.Subscriptions, f.repos.Users, f.repos.Categories, conv, f.clock)
+	f.must(f.curr.EnsureDefaults(f.ctx))
 	f.must(f.cats.EnsureDefaults(f.ctx))
 	return f
 }
@@ -163,5 +172,35 @@ func TestSubscriptionRules(t *testing.T) {
 // --- historia: import / eksport ------------------------------------------------------
 
 // --- analiza ---------------------------------------------------------------------
+
+func TestSummaryAndUpcoming(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	f.add(u.ID, "Netflix", 49, "PLN", "MONTHLY", "2026-11-20")
+	f.add(u.ID, "JetBrains", 120, "EUR", "YEARLY", "2027-03-01", "software", "education")
+	s, err := f.analyt.Summary(f.ctx, u.ID)
+	f.must(err)
+	// 49 + 120*4.25/12 = 49 + 42.50 = 91.50 zł miesięcznie
+	if s.MonthlyTotal.Minor != 9150 || s.YearlyTotal.Minor != 49*12*100+51000 {
+		t.Fatalf("podsumowanie: %+v", s)
+	}
+	var sum int64
+	for _, c := range s.ByCategory {
+		sum += c.Monthly.Minor
+	}
+	if sum != s.MonthlyTotal.Minor || s.ByCategory[0].CategoryName != "Streaming" {
+		t.Fatalf("kategorie sumują się do całości: %+v", s.ByCategory)
+	}
+	if len(s.Upcoming) != 1 || s.Next30Days.Minor != 4900 || s.TopSubscriptions[0].Name != "Netflix" {
+		t.Fatalf("najbliższe 30 dni: %+v", s.Upcoming)
+	}
+	occ, base, err := f.analyt.Upcoming(f.ctx, u.ID, day("2026-11-01"), day("2027-01-31"))
+	if err != nil || base != domain.PLN || len(occ) != 3 || !occ[0].Date.Equal(day("2026-11-20")) {
+		t.Fatalf("kalendarz: %v %v", occ, err)
+	}
+	if _, _, err := f.analyt.Upcoming(f.ctx, u.ID, day("2026-11-01"), day("2027-06-01")); reason(err) != "range_invalid" {
+		t.Fatal("za długi przedział kalendarza")
+	}
+}
 
 // --- administracja -------------------------------------------------------------------

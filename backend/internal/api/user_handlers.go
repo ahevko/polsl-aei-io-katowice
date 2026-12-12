@@ -117,6 +117,7 @@ func readSubscriptionInput(w http.ResponseWriter, r *http.Request) (service.Subs
 // DictionaryHandler - słowniki potrzebne w formularzach (kategorie, waluty).
 type DictionaryHandler struct {
 	categories *service.CategoryService
+	currencies *service.CurrencyService
 }
 
 func (h *DictionaryHandler) Categories(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +133,34 @@ func (h *DictionaryHandler) Categories(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (h *DictionaryHandler) Currencies(w http.ResponseWriter, r *http.Request) {
+	cs, err := h.currencies.Active(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]currencyDTO, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, toCurrencyDTO(c))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // --- analiza (diagram "Analiza wydatków i historia płatności") ---------------------
+
+// AnalyticsHandler - kontroler UC analizy wydatków.
+type AnalyticsHandler struct {
+	analytics *service.AnalyticsService
+}
+
+func (h *AnalyticsHandler) Summary(w http.ResponseWriter, r *http.Request) {
+	s, err := h.analytics.Summary(r.Context(), currentUser(r).ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toSummaryDTO(s))
+}
 
 // --- historia płatności --------------------------------------------------------------
 
