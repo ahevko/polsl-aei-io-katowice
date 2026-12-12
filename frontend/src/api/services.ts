@@ -3,6 +3,7 @@ import { queryString } from './httpClient'
 import type { HttpClient } from './httpClient'
 import type {
   Category,
+  CostSummary,
   CurrencyRate,
   NotificationItem,
   SaveResult,
@@ -76,6 +77,16 @@ export class SubscriptionApi {
   }
   resume(id: string, nextPaymentDate: string) {
     return this.http.post<Subscription>(`/subscriptions/${encodeURIComponent(id)}/resume`, { nextPaymentDate })
+  }
+}
+
+export class AnalyticsApi {
+  private readonly http: HttpClient
+  constructor(http: HttpClient) {
+    this.http = http
+  }
+  summary() {
+    return this.http.get<CostSummary>('/analytics/summary')
   }
 }
 

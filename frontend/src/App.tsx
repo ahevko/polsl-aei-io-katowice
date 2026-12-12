@@ -7,6 +7,7 @@ import { homeFor, useAuth } from './auth/AuthContext'
 import { AppLayout } from './components/layout/AppLayout'
 import { PublicLayout } from './components/layout/PublicLayout'
 import { Spinner } from './components/ui/Primitives'
+import { DashboardPage } from './pages/app/DashboardPage'
 import { SubscriptionEditorPage } from './pages/app/SubscriptionEditorPage'
 import { SubscriptionsPage } from './pages/app/SubscriptionsPage'
 import { LoginPage, RegisterPage } from './pages/public/AuthPages'
@@ -26,7 +27,7 @@ const ROUTES: RouteDef[] = [
   { path: '/login', access: 'guest', render: () => <LoginPage /> },
   { path: '/register', access: 'guest', render: () => <RegisterPage /> },
 
-  { path: '/panel', access: 'user', render: () => <Navigate to="/panel/subscriptions" /> },
+  { path: '/panel', access: 'user', render: () => <DashboardPage /> },
   { path: '/panel/subscriptions', access: 'user', render: () => <SubscriptionsPage /> },
   { path: '/panel/subscriptions/new', access: 'user', render: () => <SubscriptionEditorPage /> },
   { path: '/panel/subscriptions/:id/edit', access: 'user', render: (p) => <SubscriptionEditorPage id={p.id} /> },
