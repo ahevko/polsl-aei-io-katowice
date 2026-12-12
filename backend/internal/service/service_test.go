@@ -44,6 +44,7 @@ type fixture struct {
 	curr     *CurrencyService
 	search   *SubscriptionSearchService
 	analyt   *AnalyticsService
+	report   *ReportService
 	history  *PaymentHistoryService
 	notifs   *NotificationService
 	worker   *BillingWorker
@@ -66,6 +67,7 @@ func newFixture(t *testing.T) *fixture {
 	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.curr, f.clock)
 	f.search = NewSubscriptionSearchService(f.repos.Subscriptions, conv)
 	f.analyt = NewAnalyticsService(f.repos.Subscriptions, f.repos.Users, f.repos.Categories, conv, f.clock)
+	f.report = NewReportService(f.repos.Subscriptions, f.repos.Payments, f.repos.Users, f.repos.Categories, conv, f.clock)
 	f.history = NewPaymentHistoryService(f.repos.Payments, f.repos.Subscriptions, f.repos.Users, f.curr, conv, f.clock)
 	f.notifs = NewNotificationService(f.repos.Subscriptions, f.repos.Users, f.repos.Notifications, f.email, f.events, f.clock)
 	f.worker = NewBillingWorker(f.repos, f.notifs, f.curr, f.sessions, f.events, f.clock, logger)
@@ -363,6 +365,25 @@ func TestSummaryAndUpcoming(t *testing.T) {
 	}
 	if _, _, err := f.analyt.Upcoming(f.ctx, u.ID, day("2026-11-01"), day("2027-06-01")); reason(err) != "range_invalid" {
 		t.Fatal("za długi przedział kalendarza")
+	}
+}
+
+func TestReport(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	_, err := f.subs.Create(f.ctx, u.ID, SubscriptionInput{Name: "Netflix", Amount: 49, Currency: "PLN", Cycle: "MONTHLY",
+		NextPaymentDate: day("2026-09-17"), CategoryIDs: []string{"streaming"}, RecordPastPayments: true})
+	f.must(err)
+	rep, err := f.report.Report(f.ctx, u.ID, day("2026-09-01"), day("2027-01-01"))
+	f.must(err)
+	if len(rep.Months) != 5 || rep.Total.Minor != 5*4900 || !rep.Months[2].Projected || rep.Months[1].Projected {
+		t.Fatalf("raport: %+v", rep)
+	}
+	if len(rep.BySubscription) != 1 || rep.BySubscription[0].Monthly.Minor != 5*4900 {
+		t.Fatalf("według subskrypcji: %+v", rep.BySubscription)
+	}
+	if _, err := f.report.Report(f.ctx, u.ID, day("2026-01-01"), day("2028-06-01")); reason(err) != "range_too_long" {
+		t.Fatal("limit 24 miesięcy")
 	}
 }
 

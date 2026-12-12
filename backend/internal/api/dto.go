@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	dateLayout = "2006-01-02"
+	dateLayout  = "2006-01-02"
+	monthLayout = "2006-01"
 )
 
 // --- żądania (Data Transfer Objects) -----------------------------------------------
@@ -234,6 +235,32 @@ func toSummaryDTO(s *service.CostSummary) summaryDTO {
 		PausedSubscriptions: s.PausedSubscriptions, ByCategory: toCategoryCostDTOs(s.ByCategory),
 		TopSubscriptions: toSubscriptionCostDTOs(s.TopSubscriptions), Budget: toMoneyDTO(s.Budget),
 		Upcoming: toOccurrenceDTOs(s.Upcoming), Next30Days: toMoneyDTO(s.Next30Days)}
+}
+
+type monthTotalDTO struct {
+	Month     string   `json:"month"`
+	Total     moneyDTO `json:"total"`
+	Projected bool     `json:"projected"`
+}
+
+type reportDTO struct {
+	From           string                `json:"from"`
+	To             string                `json:"to"`
+	BaseCurrency   string                `json:"baseCurrency"`
+	Months         []monthTotalDTO       `json:"months"`
+	ByCategory     []categoryCostDTO     `json:"byCategory"`
+	BySubscription []subscriptionCostDTO `json:"bySubscription"`
+	Total          moneyDTO              `json:"total"`
+}
+
+func toReportDTO(r *service.PeriodReport) reportDTO {
+	out := reportDTO{From: r.From.Format(monthLayout), To: r.To.Format(monthLayout), BaseCurrency: string(r.BaseCurrency),
+		Total: toMoneyDTO(r.Total), Months: []monthTotalDTO{}, ByCategory: toCategoryCostDTOs(r.ByCategory),
+		BySubscription: toSubscriptionCostDTOs(r.BySubscription)}
+	for _, m := range r.Months {
+		out.Months = append(out.Months, monthTotalDTO{Month: m.Month.Format(monthLayout), Total: toMoneyDTO(m.Total), Projected: m.Projected})
+	}
+	return out
 }
 
 type paymentDTO struct {

@@ -89,6 +89,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		Auth: authSvc, Subscriptions: subs,
 		Search: service.NewSubscriptionSearchService(repos.Subscriptions, converter), Categories: categories,
 		Currencies: currencies, Analytics: service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, converter, clock),
+		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, converter, clock),
 		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, currencies, converter, clock),
 		Notifications: notifications, Worker: worker, Events: events, EmailOutbox: outbox, Logger: logger,
 	}, api.Options{StaticDir: staticPath, CORSOrigin: cfg.DevCORS, SecureCookies: cfg.SecureCookies,

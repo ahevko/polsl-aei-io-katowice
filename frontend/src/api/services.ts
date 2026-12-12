@@ -6,6 +6,8 @@ import type {
   CostSummary,
   CurrencyRate,
   NotificationItem,
+  Occurrence,
+  PeriodReport,
   SaveResult,
   Subscription,
   SubscriptionInput,
@@ -87,6 +89,12 @@ export class AnalyticsApi {
   }
   summary() {
     return this.http.get<CostSummary>('/analytics/summary')
+  }
+  report(from: string, to: string) {
+    return this.http.get<PeriodReport>('/analytics/report' + queryString({ from, to }))
+  }
+  calendar(from: string, to: string) {
+    return this.http.get<{ baseCurrency: string; payments: Occurrence[] }>('/analytics/calendar' + queryString({ from, to }))
   }
 }
 

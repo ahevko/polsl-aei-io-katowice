@@ -178,6 +178,7 @@ func (h *DictionaryHandler) Currencies(w http.ResponseWriter, r *http.Request) {
 // AnalyticsHandler - kontroler UC analizy wydatków.
 type AnalyticsHandler struct {
 	analytics *service.AnalyticsService
+	reports   *service.ReportService
 }
 
 func (h *AnalyticsHandler) Summary(w http.ResponseWriter, r *http.Request) {
@@ -187,6 +188,59 @@ func (h *AnalyticsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toSummaryDTO(s))
+}
+
+func parseMonth(field, s string, def time.Time) (time.Time, error) {
+	if s == "" {
+		return def, nil
+	}
+	t, err := time.Parse(monthLayout, s)
+	if err != nil {
+		return time.Time{}, domain.NewValidationError(field, "month_format", "oczekiwany format RRRR-MM", nil)
+	}
+	return t, nil
+}
+
+// Report - UC "Zmień okres analizy" / "Generuj raport graficzny":
+// ?from=RRRR-MM&to=RRRR-MM (domyślnie 5 miesięcy wstecz i 6 do przodu).
+func (h *AnalyticsHandler) Report(w http.ResponseWriter, r *http.Request) {
+	now := time.Now().UTC()
+	from, err := parseMonth("from", r.URL.Query().Get("from"), now.AddDate(0, -5, 0))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	to, err := parseMonth("to", r.URL.Query().Get("to"), now.AddDate(0, 6, 0))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	rep, err := h.reports.Report(r.Context(), currentUser(r).ID, from, to)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toReportDTO(rep))
+}
+
+// Calendar - terminy płatności w przedziale ?from=RRRR-MM-DD&to=RRRR-MM-DD.
+func (h *AnalyticsHandler) Calendar(w http.ResponseWriter, r *http.Request) {
+	from, err := parseDate("from", r.URL.Query().Get("from"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	to, err := parseDate("to", r.URL.Query().Get("to"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	list, base, err := h.analytics.Upcoming(r.Context(), currentUser(r).ID, from, to)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"baseCurrency": base, "payments": toOccurrenceDTOs(list)})
 }
 
 // --- historia płatności --------------------------------------------------------------

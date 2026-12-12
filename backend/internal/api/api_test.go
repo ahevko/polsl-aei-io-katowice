@@ -63,6 +63,7 @@ func newEnv(t *testing.T) *env {
 		Auth: auth, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, curr, clock),
 		Search: service.NewSubscriptionSearchService(repos.Subscriptions, conv), Categories: cats, Currencies: curr,
 		Analytics:     service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, conv, clock),
+		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, conv, clock),
 		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, curr, conv, clock),
 		Notifications: notifs, Worker: worker, Events: events, EmailOutbox: outbox, Logger: logger,
 	}, Options{StaticDir: static, Version: "test"})

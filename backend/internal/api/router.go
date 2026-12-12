@@ -22,6 +22,7 @@ type Dependencies struct {
 	Categories    *service.CategoryService
 	Currencies    *service.CurrencyService
 	Analytics     *service.AnalyticsService
+	Reports       *service.ReportService
 	History       *service.PaymentHistoryService
 	Notifications *service.NotificationService
 	Worker        *service.BillingWorker
@@ -52,7 +53,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	auth := &AuthHandler{auth: d.Auth}
 	subs := &SubscriptionHandler{subs: d.Subscriptions, search: d.Search}
 	dict := &DictionaryHandler{categories: d.Categories, currencies: d.Currencies}
-	an := &AnalyticsHandler{analytics: d.Analytics}
+	an := &AnalyticsHandler{analytics: d.Analytics, reports: d.Reports}
 	pay := &PaymentHandler{history: d.History}
 	notif := &NotificationHandler{notifications: d.Notifications}
 	dev := &DevHandler{worker: d.Worker, outbox: d.EmailOutbox}
@@ -88,6 +89,8 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 
 	// Analiza i historia (diagram "Analiza wydatków i historia płatności")
 	mux.HandleFunc("GET /api/analytics/summary", user(an.Summary))
+	mux.HandleFunc("GET /api/analytics/report", user(an.Report))
+	mux.HandleFunc("GET /api/analytics/calendar", user(an.Calendar))
 	mux.HandleFunc("GET /api/payments", user(pay.List))
 	mux.HandleFunc("GET /api/payments/export.csv", user(pay.ExportCSV))
 	mux.HandleFunc("PUT /api/payments/{id}", user(pay.Update))
