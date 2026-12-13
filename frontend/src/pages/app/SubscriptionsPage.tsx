@@ -211,7 +211,7 @@ export function SubscriptionsPage() {
                   <td>
                     <div className="cell-name">
                       <ServiceAvatar name={s.name} size={32} muted={s.status === 'PAUSED'} />
-                      <Link to={`/panel/subscriptions/${s.id}/edit`}>{s.name}</Link>
+                      <Link to={`/panel/subscriptions/${s.id}`}>{s.name}</Link>
                     </div>
                   </td>
                   <td>
@@ -242,7 +242,7 @@ export function SubscriptionsPage() {
               <div className="sub-card-head">
                 <ServiceAvatar name={s.name} size={40} muted={s.status === 'PAUSED'} />
                 <div>
-                  <Link to={`/panel/subscriptions/${s.id}/edit`} className="sub-card-name">
+                  <Link to={`/panel/subscriptions/${s.id}`} className="sub-card-name">
                     {s.name}
                   </Link>
                   <CategoryTags ids={s.categoryIds} name={categoryName} color={categoryColor} />

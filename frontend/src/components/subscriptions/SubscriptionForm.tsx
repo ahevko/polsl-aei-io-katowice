@@ -1,11 +1,13 @@
 // Formularz dodawania / edycji subskrypcji (UC "Dodaj subskrypcję",
 // "Edytuj subskrypcję", include: Przypisz kategorię, Wylicz datę następnej
 // płatności). Cała operacja mieści się na jednym ekranie (wymaganie WSS).
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError } from '../../api/httpClient'
 import { CYCLES } from '../../api/types'
-import type { Subscription, SubscriptionInput } from '../../api/types'
+import type { PaymentPreview, Subscription, SubscriptionInput } from '../../api/types'
+import { useAuth } from '../../auth/AuthContext'
+import { useDebounced } from '../../hooks/useResource'
 import { useDictionaries } from '../../hooks/useDictionaries'
 import { useI18n } from '../../i18n/I18nProvider'
 import { errorMessage, fieldError } from '../../lib/errors'
@@ -27,7 +29,8 @@ interface Props {
 
 export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCancel }: Props) {
   const i18n = useI18n()
-  const { t } = i18n
+  const { t, money, date } = i18n
+  const { api } = useAuth()
   const { categories, currencies, categoryName, categoryColor } = useDictionaries()
   const src = initial ?? copyOf
   const [name, setName] = useState(src ? (copyOf ? `${src.name} (${t('subs.copySuffix')})` : src.name) : '')
@@ -38,8 +41,10 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
   const [categoryIds, setCategoryIds] = useState<string[]>(src?.categoryIds ?? [])
   const [url, setUrl] = useState(src?.url ?? '')
   const [notes, setNotes] = useState(src?.notes ?? '')
+  const [record, setRecord] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
+  const [preview, setPreview] = useState<PaymentPreview | null>(null)
   const [showTemplates, setShowTemplates] = useState(!src)
 
   // dostępne waluty + dotychczasowa waluta edytowanej subskrypcji (nawet jeśli wyłączona)
@@ -49,7 +54,25 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
     return codes
   }, [currencies, initial])
 
+  const isPast = nextDate !== '' && nextDate < todayISO()
+  const previewKey = useDebounced(`${nextDate}|${cycle}|${amount}|${currency}`, 350)
 
+  // podgląd płatności z przeszłości (liczy backend - ta sama logika co przy zapisie)
+  useEffect(() => {
+    if (!isPast || amount === null || amount <= 0) {
+      setPreview(null)
+      return
+    }
+    let alive = true
+    api.subscriptions
+      .preview({ name: name || 'x', amount, currency, cycle, nextPaymentDate: nextDate, categoryIds, notes: '', url: '', recordPastPayments: true })
+      .then((p) => alive && setPreview(p))
+      .catch(() => alive && setPreview(null))
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey, isPast])
 
   const applyTemplate = (tpl: ServiceTemplate) => {
     setName(tpl.name)
@@ -71,7 +94,7 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
     }
     setBusy(true)
     try {
-      await onSubmit({ name: name.trim(), amount, currency, cycle, nextPaymentDate: nextDate, categoryIds, notes, url })
+      await onSubmit({ name: name.trim(), amount, currency, cycle, nextPaymentDate: nextDate, categoryIds, notes, url, recordPastPayments: isPast && record })
     } catch (err) {
       setError(err)
     } finally {
@@ -150,6 +173,28 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
         >
           {(id, d) => <input id={id} type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} required aria-describedby={d} aria-invalid={!!fe('nextPaymentDate') || undefined} />}
         </Field>
+
+        {isPast && (initial?.status ?? 'ACTIVE') === 'ACTIVE' && (
+          <div className="backfill span-2">
+            <label className="check">
+              <input type="checkbox" checked={record} onChange={(e) => setRecord(e.target.checked)} />
+              <span>{t('form.backfill.label')}</span>
+            </label>
+            {preview && preview.pastPayments > 0 && (
+              <p className="backfill-preview" aria-live="polite">
+                {record
+                  ? t('form.backfill.preview', {
+                      count: preview.pastPayments,
+                      from: date(preview.firstDate ?? nextDate),
+                      to: date(preview.lastDate ?? nextDate),
+                      total: money(preview.total.amount, preview.total.currency),
+                    })
+                  : t('form.backfill.skipped', { count: preview.pastPayments })}{' '}
+                {t('form.backfill.next', { date: date(preview.nextPaymentDate) })}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="field span-2">
           <span className="field-label">{t('form.categories')}</span>

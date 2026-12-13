@@ -26,7 +26,7 @@ export function SubscriptionEditorPage({ id }: { id?: string }) {
   if (sourceId && source.loading) return <Spinner />
   if (source.error) return <ErrorBox message={errorMessage(source.error, i18n)} />
 
-  const back = '/panel/subscriptions'
+  const back = id ? `/panel/subscriptions/${id}` : '/panel/subscriptions'
   return (
     <>
       <PageHeader
@@ -34,7 +34,7 @@ export function SubscriptionEditorPage({ id }: { id?: string }) {
         lead={id ? source.data?.name : t('subs.addLead')}
         back={
           <Link to={back} className="back-link">
-            <Icon name="arrowLeft" size={16} /> {t('subs.backToList')}
+            <Icon name="arrowLeft" size={16} /> {id ? t('subs.backToDetails') : t('subs.backToList')}
           </Link>
         }
       />
@@ -48,8 +48,8 @@ export function SubscriptionEditorPage({ id }: { id?: string }) {
           onSubmit={async (input) => {
             const res = id ? await api.subscriptions.update(id, input) : await api.subscriptions.create(input)
             const msg = id ? t('subs.toast.saved', { name: res.subscription.name }) : t('subs.toast.added', { name: res.subscription.name })
-            toast(msg)
-            navigate('/panel/subscriptions')
+            toast(res.backfilled > 0 ? `${msg} ${t('subs.toast.backfilled', { count: res.backfilled })}` : msg)
+            navigate(`/panel/subscriptions/${res.subscription.id}`)
           }}
         />
       </div>

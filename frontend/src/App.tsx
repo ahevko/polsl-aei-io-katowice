@@ -8,6 +8,8 @@ import { AppLayout } from './components/layout/AppLayout'
 import { PublicLayout } from './components/layout/PublicLayout'
 import { Spinner } from './components/ui/Primitives'
 import { DashboardPage } from './pages/app/DashboardPage'
+import { HistoryPage } from './pages/app/HistoryPage'
+import { SubscriptionDetailsPage } from './pages/app/SubscriptionDetailsPage'
 import { SubscriptionEditorPage } from './pages/app/SubscriptionEditorPage'
 import { SubscriptionsPage } from './pages/app/SubscriptionsPage'
 import { LoginPage, RegisterPage } from './pages/public/AuthPages'
@@ -30,7 +32,9 @@ const ROUTES: RouteDef[] = [
   { path: '/panel', access: 'user', render: () => <DashboardPage /> },
   { path: '/panel/subscriptions', access: 'user', render: () => <SubscriptionsPage /> },
   { path: '/panel/subscriptions/new', access: 'user', render: () => <SubscriptionEditorPage /> },
+  { path: '/panel/subscriptions/:id', access: 'user', render: (p) => <SubscriptionDetailsPage id={p.id} /> },
   { path: '/panel/subscriptions/:id/edit', access: 'user', render: (p) => <SubscriptionEditorPage id={p.id} /> },
+  { path: '/panel/history', access: 'user', render: () => <HistoryPage /> },
 
 ]
 

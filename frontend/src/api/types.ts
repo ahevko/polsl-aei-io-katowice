@@ -63,10 +63,12 @@ export interface SubscriptionInput {
   categoryIds: string[]
   notes: string
   url: string
+  recordPastPayments: boolean
 }
 
 export interface SaveResult {
   subscription: Subscription
+  backfilled: number
 }
 
 export interface PaymentPreview {

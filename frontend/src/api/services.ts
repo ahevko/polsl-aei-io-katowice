@@ -7,6 +7,9 @@ import type {
   CurrencyRate,
   NotificationItem,
   Occurrence,
+  Payment,
+  PaymentPreview,
+  PaymentQuery,
   PeriodReport,
   SaveResult,
   Subscription,
@@ -68,6 +71,9 @@ export class SubscriptionApi {
   create(input: SubscriptionInput) {
     return this.http.post<SaveResult>('/subscriptions', input)
   }
+  preview(input: SubscriptionInput) {
+    return this.http.post<PaymentPreview>('/subscriptions/preview', input)
+  }
   update(id: string, input: SubscriptionInput) {
     return this.http.put<SaveResult>(`/subscriptions/${encodeURIComponent(id)}`, input)
   }
@@ -95,6 +101,25 @@ export class AnalyticsApi {
   }
   calendar(from: string, to: string) {
     return this.http.get<{ baseCurrency: string; payments: Occurrence[] }>('/analytics/calendar' + queryString({ from, to }))
+  }
+}
+
+export class PaymentApi {
+  private readonly http: HttpClient
+  constructor(http: HttpClient) {
+    this.http = http
+  }
+  list(query: PaymentQuery = {}) {
+    return this.http.get<Payment[]>('/payments' + queryString({ ...query }))
+  }
+  update(id: string, amount: number, date: string) {
+    return this.http.put<Payment>(`/payments/${encodeURIComponent(id)}`, { amount, date })
+  }
+  remove(id: string) {
+    return this.http.delete(`/payments/${encodeURIComponent(id)}`)
+  }
+  exportUrl(query: PaymentQuery = {}) {
+    return this.http.url('/payments/export.csv' + queryString({ ...query }))
   }
 }
 

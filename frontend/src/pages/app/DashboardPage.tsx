@@ -85,7 +85,7 @@ export function DashboardPage() {
               <ul className="receipt-lines">
                 {(subs.data ?? []).slice(0, 8).map((x) => (
                   <li key={x.id}>
-                    <Link to={`/panel/subscriptions/${x.id}/edit`} className="receipt-name">
+                    <Link to={`/panel/subscriptions/${x.id}`} className="receipt-name">
                       {x.name}
                     </Link>
                     <span className="receipt-dots" aria-hidden="true" />
@@ -120,7 +120,7 @@ export function DashboardPage() {
                     <li key={`${o.subscriptionId}-${o.date}`} className={daysUntil(o.date) <= 3 ? 'soon' : ''}>
                       <ServiceAvatar name={o.name} size={34} />
                       <div className="upcoming-main">
-                        <Link to={`/panel/subscriptions/${o.subscriptionId}/edit`}>{o.name}</Link>
+                        <Link to={`/panel/subscriptions/${o.subscriptionId}`}>{o.name}</Link>
                         <DueLabel date={o.date} />
                       </div>
                       <Amount value={o.amount} />
@@ -151,7 +151,7 @@ export function DashboardPage() {
                   const share = s.monthlyTotal.amount > 0 ? (x.amount.amount / s.monthlyTotal.amount) * 100 : 0
                   return (
                     <li key={x.subscriptionId}>
-                      <Link to={`/panel/subscriptions/${x.subscriptionId}/edit`}>{x.name}</Link>
+                      <Link to={`/panel/subscriptions/${x.subscriptionId}`}>{x.name}</Link>
                       <span className="top-bar" aria-hidden="true">
                         <span style={{ width: `${share}%` }} />
                       </span>
