@@ -6,6 +6,38 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
+// --- subskrypcje współdzielone ------------------------------------------------------
+
+// Respond - UC "Odpowiedz na zaproszenie": {"accept": true, "categoryIds": [...]}.
+func (h *SubscriptionHandler) Respond(w http.ResponseWriter, r *http.Request) {
+	var req respondRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	s, err := h.subs.Respond(r.Context(), currentUser(r).ID, r.PathValue("id"), req.Accept, req.CategoryIDs)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toSubscriptionDTO(s, currentUser(r).ID))
+}
+
+// SetCategories - zmiana własnych kategorii subskrypcji (np. przez uczestnika).
+func (h *SubscriptionHandler) SetCategories(w http.ResponseWriter, r *http.Request) {
+	var req categoriesRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	s, err := h.subs.SetCategories(r.Context(), currentUser(r).ID, r.PathValue("id"), req.CategoryIDs)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toSubscriptionDTO(s, currentUser(r).ID))
+}
+
 // --- kategorie i typy użytkownika -----------------------------------------------------
 
 // PersonalDictionaryHandler - własne kategorie i typy subskrypcji użytkownika.

@@ -27,12 +27,15 @@ type SubscriptionInput struct {
 	// RecordPastPayments - gdy data płatności jest z przeszłości, minione
 	// terminy trafiają do historii płatności.
 	RecordPastPayments bool
+	// Sharing - podział kosztów (tylko właściciel; nil = bez zmian).
+	Sharing *SharingInput
 }
 
 // SaveResult - wynik zapisu subskrypcji.
 type SaveResult struct {
 	Subscription *domain.Subscription
 	Backfilled   int // liczba dopisanych płatności z przeszłości
+	Reaccept     int // ilu uczestników musi ponownie zaakceptować subskrypcję
 }
 
 // PaymentPreview - podgląd skutków podania daty z przeszłości.
@@ -115,6 +118,12 @@ func (s *SubscriptionService) Create(ctx context.Context, userID string, in Subs
 	if err := sub.ValidateDateRange(now); err != nil {
 		return nil, err
 	}
+	var change domain.ShareChange
+	if in.Sharing != nil {
+		if change, err = s.applySharing(ctx, sub, in.Sharing, now); err != nil {
+			return nil, err
+		}
+	}
 	if sub.TypeID, err = s.types.Resolve(ctx, userID, in.TypeName); err != nil {
 		return nil, err
 	}
@@ -131,16 +140,20 @@ func (s *SubscriptionService) Create(ctx context.Context, userID string, in Subs
 			return nil, err
 		}
 	}
+	s.notifySharing(ctx, userID, sub, change, nil)
 	return s.reload(ctx, res)
 }
 
 // Update - UC "Edytuj subskrypcję". Wg MPU v2 "Przypisz kategorię" jest
 // tu rozszerzeniem (extend), więc jeśli nie podano kategorii - zostają stare.
+// Zmiana kosztów (cena, waluta, cykl, podział) wymaga ponownej akceptacji
+// przez uczestników.
 func (s *SubscriptionService) Update(ctx context.Context, userID, id string, in SubscriptionInput) (*SaveResult, error) {
 	sub, err := s.editable(ctx, userID, id)
 	if err != nil {
 		return nil, err
 	}
+	before := *sub
 	price, cycle, err := s.parse(ctx, userID, in, sub.Price.Currency)
 	if err != nil {
 		return nil, err
@@ -160,8 +173,21 @@ func (s *SubscriptionService) Update(ctx context.Context, userID, id string, in 
 	if err := sub.ValidateDateRange(now); err != nil {
 		return nil, err
 	}
+	var change domain.ShareChange
+	if in.Sharing != nil && sub.UserID == userID {
+		if change, err = s.applySharing(ctx, sub, in.Sharing, now); err != nil {
+			return nil, err
+		}
+	}
 	if sub.TypeID, err = s.types.Resolve(ctx, sub.UserID, in.TypeName); err != nil {
 		return nil, err
+	}
+	var reaccept []string
+	switch {
+	case domain.CostChanged(&before, sub): // nowa cena lub cykl - dotyczy wszystkich
+		reaccept = sub.RequestReacceptance(nil, userID, change.Invited, now)
+	case len(change.ShareChanged) > 0: // zmiana podziału - tylko osób ze zmienionym udziałem
+		reaccept = sub.RequestReacceptance(change.ShareChanged, userID, nil, now)
 	}
 	var past []time.Time
 	if sub.IsActive() { // wstrzymana subskrypcja nie nalicza płatności
@@ -172,12 +198,13 @@ func (s *SubscriptionService) Update(ctx context.Context, userID, id string, in 
 	if err := s.subs.Update(ctx, sub); err != nil {
 		return nil, err
 	}
-	res := &SaveResult{Subscription: sub}
+	res := &SaveResult{Subscription: sub, Reaccept: len(reaccept)}
 	if in.RecordPastPayments {
 		if res.Backfilled, err = s.backfill(ctx, sub, past); err != nil {
 			return nil, err
 		}
 	}
+	s.notifySharing(ctx, userID, sub, change, reaccept)
 	return s.reload(ctx, res)
 }
 
@@ -262,6 +289,7 @@ func (s *SubscriptionService) Delete(ctx context.Context, userID, id string) err
 	if err := s.subs.Delete(ctx, id); err != nil {
 		return err
 	}
+	s.notifyDeleted(ctx, userID, sub)
 	return nil
 }
 

@@ -122,7 +122,8 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	return nil
 }
 
-// seedDemo tworzy konto demonstracyjne z kilkoma subskrypcjami. Tworzone domyślnie
+// seedDemo tworzy konto demonstracyjne z kilkoma subskrypcjami oraz dwa konta znajomych, z którymi demo
+// współdzieli subskrypcje. Tworzone domyślnie
 // (wyłączenie: -seed-demo=false).
 func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService, subs *service.SubscriptionService,
 	categories *service.CategoryService) {
@@ -135,6 +136,12 @@ func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService
 		logger.Printf("seed: %v", err)
 		return
 	}
+	anna, err1 := auth.Register(ctx, "anna@example.com", password, "pl", service.ClientInfo{IP: "seed"})
+	bartek, err2 := auth.Register(ctx, "bartek@example.com", password, "pl", service.ClientInfo{IP: "seed"})
+	if err1 != nil || err2 != nil {
+		logger.Printf("seed: %v %v", err1, err2)
+		return
+	}
 	gym, err := categories.CreateOwn(ctx, u.ID, service.CategoryInput{Name: "Sport"})
 	if err != nil {
 		logger.Printf("seed: %v", err)
@@ -142,7 +149,6 @@ func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService
 	}
 	today := domain.DateOnly(time.Now())
 	samples := []service.SubscriptionInput{
-		{Name: "Netflix", Amount: 67, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -5, 3), CategoryIDs: []string{"streaming"}, RecordPastPayments: true, TypeName: "Premium", URL: "netflix.com"},
 		{Name: "Spotify Premium", Amount: 23.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -8, 10), CategoryIDs: []string{"music"}, RecordPastPayments: true, TypeName: "Individual", URL: "spotify.com"},
 		{Name: "JetBrains All Products", Amount: 289, Currency: "EUR", Cycle: "YEARLY", NextPaymentDate: today.AddDate(0, 4, 0), CategoryIDs: []string{"software", "education"}, TypeName: "All Products Pack"},
 		{Name: "iCloud+ 200 GB", Amount: 2.99, Currency: "USD", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -3, 1), CategoryIDs: []string{"cloud"}, RecordPastPayments: true, TypeName: "200 GB"},
@@ -155,5 +161,20 @@ func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService
 			logger.Printf("seed %s: %v", in.Name, err)
 		}
 	}
-	logger.Println("Utworzono konto demo: demo@example.com / " + password)
+	// współdzielenie: demo dzieli Netflixa z Anną (zaakceptowała) i Bartkiem
+	// (odrzucił), a Anna zaprasza demo do YouTube Premium (czeka na odpowiedź)
+	netflix, err := subs.Create(ctx, u.ID, service.SubscriptionInput{Name: "Netflix", Amount: 67, Currency: "PLN", Cycle: "MONTHLY",
+		NextPaymentDate: today.AddDate(0, -5, 3), CategoryIDs: []string{"streaming"}, RecordPastPayments: true, TypeName: "Premium", URL: "netflix.com",
+		Sharing: &service.SharingInput{OwnerSharePercent: 40, Members: []service.MemberInput{
+			{Email: anna.Email, SharePercent: 30, CanEdit: true}, {Email: bartek.Email, SharePercent: 30}}}})
+	if err == nil {
+		_, _ = subs.Respond(ctx, anna.ID, netflix.Subscription.ID, true, []string{"streaming"})
+		_, _ = subs.Respond(ctx, bartek.ID, netflix.Subscription.ID, false, nil)
+	}
+	if _, err := subs.Create(ctx, anna.ID, service.SubscriptionInput{Name: "YouTube Premium", Amount: 47.99, Currency: "PLN", Cycle: "MONTHLY",
+		NextPaymentDate: today.AddDate(0, 0, 9), CategoryIDs: []string{"streaming"}, TypeName: "Rodzinny", URL: "youtube.com/premium",
+		Sharing: &service.SharingInput{OwnerSharePercent: 50, Members: []service.MemberInput{{Email: u.Email, SharePercent: 50}}}}); err != nil {
+		logger.Printf("seed YouTube: %v", err)
+	}
+	logger.Println("Utworzono konta demo (hasło " + password + "): demo@example.com, anna@example.com, bartek@example.com")
 }

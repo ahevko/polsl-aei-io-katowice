@@ -108,6 +108,8 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("DELETE /api/subscriptions/{id}", user(subs.Delete))
 	mux.HandleFunc("POST /api/subscriptions/{id}/pause", user(subs.Pause))
 	mux.HandleFunc("POST /api/subscriptions/{id}/resume", user(subs.Resume))
+	mux.HandleFunc("POST /api/subscriptions/{id}/respond", user(subs.Respond))
+	mux.HandleFunc("PUT /api/subscriptions/{id}/categories", user(subs.SetCategories))
 
 	// Analiza i historia (diagram "Analiza wydatków i historia płatności")
 	mux.HandleFunc("GET /api/analytics/summary", user(an.Summary))

@@ -44,6 +44,18 @@ type subscriptionRequest struct {
 	URL                string   `json:"url"`
 	RecordPastPayments bool     `json:"recordPastPayments"`
 	TypeName           string   `json:"typeName"`
+	// Sharing - podział kosztów (tylko właściciel); brak pola = bez zmian.
+	Sharing *sharingRequest `json:"sharing"`
+}
+
+type sharingRequest struct {
+	OwnerShare float64 `json:"ownerShare"` // procent właściciela
+	Members    []struct {
+		Email    string  `json:"email"`
+		Share    float64 `json:"share"`
+		CanEdit  bool    `json:"canEdit"`
+		Reinvite bool    `json:"reinvite"`
+	} `json:"members"`
 }
 
 func (r subscriptionRequest) toInput() (service.SubscriptionInput, error) {
@@ -54,7 +66,23 @@ func (r subscriptionRequest) toInput() (service.SubscriptionInput, error) {
 	in := service.SubscriptionInput{Name: r.Name, Amount: r.Amount, Currency: r.Currency, Cycle: r.Cycle,
 		NextPaymentDate: d, CategoryIDs: r.CategoryIDs, Notes: r.Notes, URL: r.URL, RecordPastPayments: r.RecordPastPayments,
 		TypeName: r.TypeName}
+	if r.Sharing != nil {
+		in.Sharing = &service.SharingInput{OwnerSharePercent: r.Sharing.OwnerShare}
+		for _, m := range r.Sharing.Members {
+			in.Sharing.Members = append(in.Sharing.Members, service.MemberInput{Email: m.Email, SharePercent: m.Share,
+				CanEdit: m.CanEdit, Reinvite: m.Reinvite})
+		}
+	}
 	return in, nil
+}
+
+type respondRequest struct {
+	Accept      bool     `json:"accept"`
+	CategoryIDs []string `json:"categoryIds"`
+}
+
+type categoriesRequest struct {
+	CategoryIDs []string `json:"categoryIds"`
 }
 
 type nameRequest struct {
@@ -205,6 +233,7 @@ func toSubscriptionDTO(s *domain.Subscription, viewer string) subscriptionDTO {
 type saveResultDTO struct {
 	Subscription subscriptionDTO `json:"subscription"`
 	Backfilled   int             `json:"backfilled"`
+	Reaccept     int             `json:"reaccept"`
 }
 
 type previewDTO struct {

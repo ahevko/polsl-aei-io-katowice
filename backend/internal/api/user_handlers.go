@@ -86,7 +86,8 @@ func (h *SubscriptionHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, saveResultDTO{Subscription: toSubscriptionDTO(res.Subscription, currentUser(r).ID), Backfilled: res.Backfilled})
+	writeJSON(w, http.StatusOK, saveResultDTO{Subscription: toSubscriptionDTO(res.Subscription, currentUser(r).ID), Backfilled: res.Backfilled,
+		Reaccept: res.Reaccept})
 }
 
 func (h *SubscriptionHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -181,8 +182,14 @@ type AnalyticsHandler struct {
 	reports   *service.ReportService
 }
 
+// analyticsOptions - ?cover=1: właściciel liczy jako swoje udziały
+// nieprzyjęte przez uczestników subskrypcji współdzielonych.
+func analyticsOptions(r *http.Request) service.AnalyticsOptions {
+	return service.AnalyticsOptions{CoverOpen: r.URL.Query().Get("cover") == "1"}
+}
+
 func (h *AnalyticsHandler) Summary(w http.ResponseWriter, r *http.Request) {
-	s, err := h.analytics.Summary(r.Context(), currentUser(r).ID, service.AnalyticsOptions{})
+	s, err := h.analytics.Summary(r.Context(), currentUser(r).ID, analyticsOptions(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -215,7 +222,7 @@ func (h *AnalyticsHandler) Report(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	rep, err := h.reports.Report(r.Context(), currentUser(r).ID, service.AnalyticsOptions{}, from, to)
+	rep, err := h.reports.Report(r.Context(), currentUser(r).ID, analyticsOptions(r), from, to)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -235,7 +242,7 @@ func (h *AnalyticsHandler) Calendar(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	list, base, err := h.analytics.Upcoming(r.Context(), currentUser(r).ID, service.AnalyticsOptions{}, from, to)
+	list, base, err := h.analytics.Upcoming(r.Context(), currentUser(r).ID, analyticsOptions(r), from, to)
 	if err != nil {
 		writeError(w, err)
 		return

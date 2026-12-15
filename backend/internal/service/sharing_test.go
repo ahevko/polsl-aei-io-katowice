@@ -2,12 +2,207 @@ package service
 
 import (
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
 )
 
 // --- subskrypcje współdzielone -------------------------------------------------------
+
+func sharing(owner float64, members ...MemberInput) *SharingInput {
+	return &SharingInput{OwnerSharePercent: owner, Members: members}
+}
+
+func (f *fixture) inbox(userID string) []*domain.Notification {
+	f.t.Helper()
+	list, _, err := f.notifs.Inbox(f.ctx, userID, repository.NotificationQuery{Channel: domain.ChannelPush})
+	f.must(err)
+	return list
+}
+
+// find - powiadomienie z fragmentem tytułu (kilka powstaje w tej samej chwili).
+func find(list []*domain.Notification, title string) *domain.Notification {
+	for _, n := range list {
+		if strings.Contains(n.Title, title) {
+			return n
+		}
+	}
+	return nil
+}
+
+func TestSharedSubscriptionFlow(t *testing.T) {
+	f := newFixture(t)
+	owner, ania, bartek := f.user("wlasciciel@example.com"), f.user("ania@example.com"), f.user("bartek@example.com")
+	in := SubscriptionInput{Name: "Netflix Premium", Amount: 60, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: day("2026-11-20"),
+		CategoryIDs: []string{"streaming"}, TypeName: "Premium",
+		Sharing: sharing(50, MemberInput{Email: "Ania@example.com", SharePercent: 30}, MemberInput{Email: "bartek@example.com", SharePercent: 20})}
+
+	// walidacja: suma udziałów i nieistniejące konto
+	bad := in
+	bad.Sharing = sharing(60, MemberInput{Email: "ania@example.com", SharePercent: 30}, MemberInput{Email: "bartek@example.com", SharePercent: 20})
+	if _, err := f.subs.Create(f.ctx, owner.ID, bad); reason(err) != "share_sum" {
+		t.Fatalf("suma udziałów: %v", err)
+	}
+	bad.Sharing = sharing(50, MemberInput{Email: "nikt@example.com", SharePercent: 50})
+	if _, err := f.subs.Create(f.ctx, owner.ID, bad); reason(err) != "share_user_unknown" {
+		t.Fatalf("nieznane konto: %v", err)
+	}
+	bad.Sharing = sharing(50, MemberInput{Email: "wlasciciel@example.com", SharePercent: 50})
+	if _, err := f.subs.Create(f.ctx, owner.ID, bad); reason(err) != "share_self" {
+		t.Fatalf("zaproszenie samego siebie: %v", err)
+	}
+
+	res, err := f.subs.Create(f.ctx, owner.ID, in)
+	f.must(err)
+	sub := res.Subscription
+	if sub.TypeName != "Premium" || len(sub.Members) != 2 || sub.Members[0].Status != domain.MemberPending {
+		t.Fatalf("zapisana subskrypcja: %+v", sub)
+	}
+	if n := f.inbox(ania.ID); len(n) != 1 || n[0].Kind != domain.KindSharing || n[0].SubscriptionID != sub.ID {
+		t.Fatalf("zaproszenie w skrzynce: %+v", n)
+	}
+
+	// zaproszona osoba widzi subskrypcję, ale nie ma jej na wykresach
+	list, _ := f.subs.List(f.ctx, ania.ID)
+	if len(list) != 1 {
+		t.Fatalf("lista uczestnika: %d", len(list))
+	}
+	sum, _ := f.analyt.Summary(f.ctx, ania.ID, AnalyticsOptions{})
+	if sum.MonthlyTotal.Minor != 0 || sum.PendingInvitations != 1 {
+		t.Fatalf("podsumowanie przed akceptacją: %+v", sum)
+	}
+	// właściciel: domyślnie tylko swój udział, z przełącznikiem - także nieprzyjęte
+	sum, _ = f.analyt.Summary(f.ctx, owner.ID, AnalyticsOptions{})
+	if sum.MonthlyTotal.Minor != 3000 || sum.OpenShares.Minor != 3000 {
+		t.Fatalf("właściciel - swój udział: %+v", sum)
+	}
+	sum, _ = f.analyt.Summary(f.ctx, owner.ID, AnalyticsOptions{CoverOpen: true})
+	if sum.MonthlyTotal.Minor != 6000 {
+		t.Fatalf("właściciel pokrywa resztę: %d", sum.MonthlyTotal.Minor)
+	}
+
+	// uczestnik nie może edytować bez uprawnienia
+	if _, err := f.subs.Update(f.ctx, ania.ID, sub.ID, in); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("edycja bez uprawnień: %v", err)
+	}
+	if err := f.subs.Delete(f.ctx, ania.ID, sub.ID); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("usunięcie przez uczestnika: %v", err)
+	}
+
+	// Ania akceptuje (z własną kategorią), Bartek odrzuca
+	cat, err := f.cats.CreateOwn(f.ctx, ania.ID, CategoryInput{Name: "Wspólne z domem"})
+	f.must(err)
+	if _, err := f.subs.Respond(f.ctx, ania.ID, sub.ID, true, []string{cat.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.subs.Respond(f.ctx, bartek.ID, sub.ID, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.subs.Respond(f.ctx, bartek.ID, sub.ID, false, nil); !errors.Is(err, domain.ErrInvalidState) {
+		t.Fatal("ponowne odrzucenie")
+	}
+	got, _ := f.subs.Get(f.ctx, owner.ID, sub.ID)
+	if got.Members[1].Status != domain.MemberRejected || len(got.Members) != 2 {
+		t.Fatal("odrzucający zostaje na liście uczestników")
+	}
+	ownerInbox := f.inbox(owner.ID)
+	if len(ownerInbox) != 2 || find(ownerInbox, "odrzuca") == nil || find(ownerInbox, "akceptuje") == nil {
+		t.Fatalf("powiadomienia właściciela: %+v", ownerInbox)
+	}
+	sum, _ = f.analyt.Summary(f.ctx, ania.ID, AnalyticsOptions{})
+	if sum.MonthlyTotal.Minor != 1800 || len(sum.ByCategory) != 1 || sum.ByCategory[0].CategoryID != cat.ID {
+		t.Fatalf("podsumowanie uczestnika: %+v", sum)
+	}
+	sum, _ = f.analyt.Summary(f.ctx, owner.ID, AnalyticsOptions{CoverOpen: true})
+	if sum.MonthlyTotal.Minor != 4200 || sum.OpenShares.Minor != 1200 {
+		t.Fatalf("właściciel po odpowiedziach: %+v", sum)
+	}
+
+	// Worker: wpis dla właściciela i zaakceptowanej uczestniczki
+	f.clock.t = time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
+	_, err = f.worker.RunOnce(f.ctx, f.clock.t)
+	f.must(err)
+	ap, _, _ := f.history.History(f.ctx, ania.ID, repository.PaymentQuery{})
+	op, _, _ := f.history.History(f.ctx, owner.ID, repository.PaymentQuery{})
+	bp, _, _ := f.history.History(f.ctx, bartek.ID, repository.PaymentQuery{})
+	if len(ap) != 1 || ap[0].Payment.Amount.Minor != 1800 || ap[0].Payment.Total.Minor != 6000 || len(bp) != 0 {
+		t.Fatalf("historia uczestniczki: %+v", ap)
+	}
+	if len(op) != 1 || op[0].Payment.Amount.Minor != 3000 || op[0].Payment.Covered.Minor != 4200 {
+		t.Fatalf("historia właściciela: %+v", op[0].Payment)
+	}
+	rep, err := f.report.Report(f.ctx, owner.ID, AnalyticsOptions{CoverOpen: true}, day("2026-11-01"), day("2026-11-01"))
+	f.must(err)
+	if rep.Total.Minor != 4200 {
+		t.Fatalf("raport z pokryciem: %d", rep.Total.Minor)
+	}
+
+	// zmiana podziału: ponowna akceptacja tylko osoby, której udział się zmienił
+	in.Sharing = sharing(40, MemberInput{Email: "ania@example.com", SharePercent: 40}, MemberInput{Email: "bartek@example.com", SharePercent: 20, Reinvite: true})
+	upd, err := f.subs.Update(f.ctx, owner.ID, sub.ID, in)
+	f.must(err)
+	if upd.Reaccept != 1 || upd.Subscription.Members[0].Status != domain.MemberPending || upd.Subscription.Members[1].Status != domain.MemberPending {
+		t.Fatalf("po zmianie podziału: %+v %+v", upd.Reaccept, upd.Subscription.Members)
+	}
+	if find(f.inbox(ania.ID), "zaakceptuj ponownie") == nil {
+		t.Fatal("prośba o ponowną akceptację")
+	}
+
+	// uprawnienie do edycji: uczestnik po akceptacji może zmienić cenę - wtedy
+	// ponownej akceptacji potrzebują wszyscy pozostali (oprócz niego)
+	in.Sharing = sharing(40, MemberInput{Email: "ania@example.com", SharePercent: 40, CanEdit: true}, MemberInput{Email: "bartek@example.com", SharePercent: 20})
+	_, err = f.subs.Update(f.ctx, owner.ID, sub.ID, in)
+	f.must(err)
+	_, err = f.subs.Respond(f.ctx, ania.ID, sub.ID, true, nil)
+	f.must(err)
+	_, err = f.subs.Respond(f.ctx, bartek.ID, sub.ID, true, nil)
+	f.must(err)
+	edit := in
+	edit.Amount, edit.Sharing, edit.CategoryIDs = 67, nil, nil
+	upd, err = f.subs.Update(f.ctx, ania.ID, sub.ID, edit)
+	f.must(err)
+	ms := upd.Subscription.Members
+	if ms[0].Status != domain.MemberAccepted || ms[1].Status != domain.MemberPending || upd.Subscription.OwnerShareBP != 4000 {
+		t.Fatalf("edycja przez uczestnika: %+v", ms)
+	}
+	if len(ms[0].CategoryIDs) != 1 || ms[0].CategoryIDs[0] != cat.ID || upd.Subscription.CategoryIDs[0] != "streaming" {
+		t.Fatal("kategorie właściciela i uczestnika są niezależne")
+	}
+
+	// usunięcie przez właściciela znika u wszystkich (z historią)
+	f.must(f.subs.Delete(f.ctx, owner.ID, sub.ID))
+	if l, _ := f.subs.List(f.ctx, ania.ID); len(l) != 0 {
+		t.Fatal("subskrypcja u uczestnika po usunięciu")
+	}
+	if ap, _, _ := f.history.History(f.ctx, ania.ID, repository.PaymentQuery{}); len(ap) != 0 {
+		t.Fatal("historia uczestnika po usunięciu")
+	}
+	if n := find(f.inbox(bartek.ID), "została usunięta"); n == nil || n.SubscriptionID != "" {
+		t.Fatalf("powiadomienie o usunięciu: %+v", n)
+	}
+}
+
+func TestSharedReminders(t *testing.T) {
+	f := newFixture(t)
+	owner, ania := f.user("wlasciciel@example.com"), f.user("ania@example.com")
+	res, err := f.subs.Create(f.ctx, owner.ID, SubscriptionInput{Name: "Spotify Duo", Amount: 30.99, Currency: "PLN", Cycle: "MONTHLY",
+		NextPaymentDate: day("2026-11-20"), Sharing: sharing(50, MemberInput{Email: "ania@example.com", SharePercent: 50})})
+	f.must(err)
+	_, err = f.subs.Respond(f.ctx, ania.ID, res.Subscription.ID, true, nil)
+	f.must(err)
+	n, err := f.notifs.SendReminders(f.ctx, day("2026-11-17"))
+	f.must(err)
+	if n != 4 { // 2 osoby × (e-mail + push)
+		t.Fatalf("liczba przypomnień: %d", n)
+	}
+	got := find(f.inbox(ania.ID), "płatność za 3 dni")
+	if got == nil || got.Kind != domain.KindReminder || !strings.Contains(got.Body, "15,50 PLN") {
+		t.Fatalf("przypomnienie uczestniczki z jej kwotą: %+v", got)
+	}
+}
 
 // --- kategorie własne i typy ------------------------------------------------------------
 
