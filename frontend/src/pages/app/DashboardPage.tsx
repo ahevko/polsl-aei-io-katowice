@@ -111,6 +111,9 @@ export function DashboardPage() {
             <section className="panel" aria-labelledby="upcoming-title">
               <div className="panel-head">
                 <h2 id="upcoming-title">{t('dashboard.upcoming.title')}</h2>
+                <Link to="/panel/calendar" className="link-more">
+                  {t('dashboard.upcoming.calendar')}
+                </Link>
               </div>
               {s.upcoming.length === 0 ? (
                 <p className="muted">{t('dashboard.upcoming.none')}</p>
@@ -133,6 +136,9 @@ export function DashboardPage() {
             <section className="panel" aria-labelledby="cat-title">
               <div className="panel-head">
                 <h2 id="cat-title">{t('dashboard.categories.title')}</h2>
+                <Link to="/panel/analytics" className="link-more">
+                  {t('dashboard.categories.analytics')}
+                </Link>
               </div>
               <DonutChart
                 title={t('dashboard.categories.title')}

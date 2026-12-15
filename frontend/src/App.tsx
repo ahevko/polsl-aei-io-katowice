@@ -7,6 +7,8 @@ import { homeFor, useAuth } from './auth/AuthContext'
 import { AppLayout } from './components/layout/AppLayout'
 import { PublicLayout } from './components/layout/PublicLayout'
 import { Spinner } from './components/ui/Primitives'
+import { AnalyticsPage } from './pages/app/AnalyticsPage'
+import { CalendarPage } from './pages/app/CalendarPage'
 import { DashboardPage } from './pages/app/DashboardPage'
 import { HistoryPage } from './pages/app/HistoryPage'
 import { SubscriptionDetailsPage } from './pages/app/SubscriptionDetailsPage'
@@ -34,6 +36,8 @@ const ROUTES: RouteDef[] = [
   { path: '/panel/subscriptions/new', access: 'user', render: () => <SubscriptionEditorPage /> },
   { path: '/panel/subscriptions/:id', access: 'user', render: (p) => <SubscriptionDetailsPage id={p.id} /> },
   { path: '/panel/subscriptions/:id/edit', access: 'user', render: (p) => <SubscriptionEditorPage id={p.id} /> },
+  { path: '/panel/calendar', access: 'user', render: () => <CalendarPage /> },
+  { path: '/panel/analytics', access: 'user', render: () => <AnalyticsPage /> },
   { path: '/panel/history', access: 'user', render: () => <HistoryPage /> },
 
 ]

@@ -22,6 +22,8 @@ export interface NavItem {
 export const USER_NAV: NavItem[] = [
   { to: '/panel', label: 'nav.dashboard', icon: 'grid', exact: true },
   { to: '/panel/subscriptions', label: 'nav.subscriptions', icon: 'layers' },
+  { to: '/panel/calendar', label: 'nav.calendar', icon: 'calendar' },
+  { to: '/panel/analytics', label: 'nav.analytics', icon: 'pie' },
   { to: '/panel/history', label: 'nav.history', icon: 'receipt' },
 ]
 
