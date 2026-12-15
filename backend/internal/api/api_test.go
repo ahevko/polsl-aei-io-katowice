@@ -47,6 +47,7 @@ func newEnv(t *testing.T) *env {
 	auth := service.NewAuthService(repos.Users, hasher, sessions, events, clock)
 	cats := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
 	notifs := service.NewNotificationService(repos.Subscriptions, repos.Users, repos.Notifications, outbox, events, clock)
+	types := service.NewPlanTypeService(repos.PlanTypes, clock)
 	worker := service.NewBillingWorker(repos, notifs, curr, sessions, events, clock, logger)
 	if err := curr.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
@@ -62,7 +63,7 @@ func newEnv(t *testing.T) *env {
 	h := NewRouter(Dependencies{
 		Auth: auth, Accounts: service.NewAccountService(repos, hasher, sessions, security.NewResetCodeStore(time.Minute), outbox, curr, events, clock),
 		Sessions: sessions, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, repos.Users,
-			curr, notifs, clock),
+			types, curr, notifs, clock), PlanTypes: types,
 		Search: service.NewSubscriptionSearchService(repos.Subscriptions, conv), Categories: cats, Currencies: curr,
 		Analytics:     service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, conv, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, conv, clock),

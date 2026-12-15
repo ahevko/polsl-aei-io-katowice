@@ -48,6 +48,7 @@ type fixture struct {
 	report   *ReportService
 	history  *PaymentHistoryService
 	notifs   *NotificationService
+	types    *PlanTypeService
 	worker   *BillingWorker
 }
 
@@ -67,7 +68,8 @@ func newFixture(t *testing.T) *fixture {
 	f.account = NewAccountService(f.repos, hasher, f.sessions, security.NewResetCodeStore(ResetCodeTTL), f.email, f.curr, f.events, f.clock)
 	f.cats = NewCategoryService(f.repos.Categories, f.repos.Subscriptions, f.events)
 	f.notifs = NewNotificationService(f.repos.Subscriptions, f.repos.Users, f.repos.Notifications, f.email, f.events, f.clock)
-	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.repos.Users, f.curr, f.notifs, f.clock)
+	f.types = NewPlanTypeService(f.repos.PlanTypes, f.clock)
+	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.repos.Users, f.types, f.curr, f.notifs, f.clock)
 	f.search = NewSubscriptionSearchService(f.repos.Subscriptions, conv)
 	f.analyt = NewAnalyticsService(f.repos.Subscriptions, f.repos.Users, f.repos.Categories, conv, f.clock)
 	f.report = NewReportService(f.repos.Subscriptions, f.repos.Payments, f.repos.Users, f.repos.Categories, conv, f.clock)

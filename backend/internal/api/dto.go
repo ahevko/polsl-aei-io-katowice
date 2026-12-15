@@ -43,6 +43,7 @@ type subscriptionRequest struct {
 	Notes              string   `json:"notes"`
 	URL                string   `json:"url"`
 	RecordPastPayments bool     `json:"recordPastPayments"`
+	TypeName           string   `json:"typeName"`
 }
 
 func (r subscriptionRequest) toInput() (service.SubscriptionInput, error) {
@@ -51,8 +52,13 @@ func (r subscriptionRequest) toInput() (service.SubscriptionInput, error) {
 		return service.SubscriptionInput{}, err
 	}
 	in := service.SubscriptionInput{Name: r.Name, Amount: r.Amount, Currency: r.Currency, Cycle: r.Cycle,
-		NextPaymentDate: d, CategoryIDs: r.CategoryIDs, Notes: r.Notes, URL: r.URL, RecordPastPayments: r.RecordPastPayments}
+		NextPaymentDate: d, CategoryIDs: r.CategoryIDs, Notes: r.Notes, URL: r.URL, RecordPastPayments: r.RecordPastPayments,
+		TypeName: r.TypeName}
 	return in, nil
+}
+
+type nameRequest struct {
+	Name string `json:"name"`
 }
 
 type paymentUpdateRequest struct {
@@ -88,6 +94,13 @@ type notificationSettingsDTO struct {
 	DaysBefore []int `json:"daysBefore"`
 	Email      bool  `json:"email"`
 	Push       bool  `json:"push"`
+}
+
+type categoryRequest struct {
+	Name         string            `json:"name"`
+	Translations map[string]string `json:"translations"`
+	Color        string            `json:"color"`
+	Position     *int              `json:"position"`
 }
 
 func parseDate(field, s string) (time.Time, error) {

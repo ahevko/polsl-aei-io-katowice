@@ -22,6 +22,7 @@ type Dependencies struct {
 	Subscriptions *service.SubscriptionService
 	Search        *service.SubscriptionSearchService
 	Categories    *service.CategoryService
+	PlanTypes     *service.PlanTypeService
 	Currencies    *service.CurrencyService
 	Analytics     *service.AnalyticsService
 	Reports       *service.ReportService
@@ -55,6 +56,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	auth := &AuthHandler{auth: d.Auth, accounts: d.Accounts, sessions: d.Sessions}
 	subs := &SubscriptionHandler{subs: d.Subscriptions, search: d.Search}
 	dict := &DictionaryHandler{categories: d.Categories, currencies: d.Currencies}
+	mine := &PersonalDictionaryHandler{categories: d.Categories, types: d.PlanTypes}
 	an := &AnalyticsHandler{analytics: d.Analytics, reports: d.Reports}
 	pay := &PaymentHandler{history: d.History}
 	notif := &NotificationHandler{notifications: d.Notifications}
@@ -86,8 +88,15 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("GET /api/me/notifications", user(auth.GetNotifications))
 	mux.HandleFunc("PUT /api/me/notifications", user(auth.UpdateNotifications))
 
-	// Słowniki
+	// Słowniki: kategorie (systemowe + własne), typy subskrypcji, waluty
 	mux.HandleFunc("GET /api/categories", user(dict.Categories))
+	mux.HandleFunc("POST /api/categories", user(mine.CreateCategory))
+	mux.HandleFunc("PUT /api/categories/{id}", user(mine.UpdateCategory))
+	mux.HandleFunc("DELETE /api/categories/{id}", user(mine.DeleteCategory))
+	mux.HandleFunc("GET /api/plan-types", user(mine.Types))
+	mux.HandleFunc("POST /api/plan-types", user(mine.CreateType))
+	mux.HandleFunc("PUT /api/plan-types/{id}", user(mine.RenameType))
+	mux.HandleFunc("DELETE /api/plan-types/{id}", user(mine.DeleteType))
 	mux.HandleFunc("GET /api/currencies", user(dict.Currencies))
 
 	// Subskrypcje (diagram "Zarządzanie subskrypcjami")

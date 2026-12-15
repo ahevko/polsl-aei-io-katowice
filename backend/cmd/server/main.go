@@ -67,7 +67,8 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	accounts := service.NewAccountService(repos, hasher, sessions, security.NewResetCodeStore(service.ResetCodeTTL), mailer, currencies, events, clock)
 	categories := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
 	notifications := service.NewNotificationService(repos.Subscriptions, repos.Users, repos.Notifications, mailer, events, clock)
-	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, repos.Users, currencies,
+	planTypes := service.NewPlanTypeService(repos.PlanTypes, clock)
+	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, repos.Users, planTypes, currencies,
 		notifications, clock)
 	worker := service.NewBillingWorker(repos, notifications, currencies, sessions, events, clock, logger)
 
@@ -78,7 +79,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		return err
 	}
 	if cfg.SeedDemo {
-		seedDemo(ctx, logger, authSvc, subs)
+		seedDemo(ctx, logger, authSvc, subs, categories)
 	}
 
 	// --- Warstwa prezentacji ---
@@ -88,7 +89,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		staticPath = ""
 	}
 	handler := api.NewRouter(api.Dependencies{
-		Auth: authSvc, Accounts: accounts, Sessions: sessions, Subscriptions: subs,
+		Auth: authSvc, Accounts: accounts, Sessions: sessions, Subscriptions: subs, PlanTypes: planTypes,
 		Search: service.NewSubscriptionSearchService(repos.Subscriptions, converter), Categories: categories,
 		Currencies: currencies, Analytics: service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, converter, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, converter, clock),
@@ -123,7 +124,8 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 
 // seedDemo tworzy konto demonstracyjne z kilkoma subskrypcjami. Tworzone domyślnie
 // (wyłączenie: -seed-demo=false).
-func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService, subs *service.SubscriptionService) {
+func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService, subs *service.SubscriptionService,
+	categories *service.CategoryService) {
 	const password = "Subskrypcje2026"
 	u, err := auth.Register(ctx, "demo@example.com", password, "pl", service.ClientInfo{IP: "seed"})
 	if errors.Is(err, domain.ErrConflict) {
@@ -133,14 +135,20 @@ func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService
 		logger.Printf("seed: %v", err)
 		return
 	}
+	gym, err := categories.CreateOwn(ctx, u.ID, service.CategoryInput{Name: "Sport"})
+	if err != nil {
+		logger.Printf("seed: %v", err)
+		return
+	}
 	today := domain.DateOnly(time.Now())
 	samples := []service.SubscriptionInput{
-		{Name: "Netflix", Amount: 67, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -5, 3), CategoryIDs: []string{"streaming"}, RecordPastPayments: true, URL: "netflix.com"},
-		{Name: "Spotify Premium", Amount: 23.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -8, 10), CategoryIDs: []string{"music"}, RecordPastPayments: true, URL: "spotify.com"},
-		{Name: "JetBrains All Products", Amount: 289, Currency: "EUR", Cycle: "YEARLY", NextPaymentDate: today.AddDate(0, 4, 0), CategoryIDs: []string{"software", "education"}},
-		{Name: "iCloud+ 200 GB", Amount: 2.99, Currency: "USD", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -3, 1), CategoryIDs: []string{"cloud"}, RecordPastPayments: true},
+		{Name: "Netflix", Amount: 67, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -5, 3), CategoryIDs: []string{"streaming"}, RecordPastPayments: true, TypeName: "Premium", URL: "netflix.com"},
+		{Name: "Spotify Premium", Amount: 23.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -8, 10), CategoryIDs: []string{"music"}, RecordPastPayments: true, TypeName: "Individual", URL: "spotify.com"},
+		{Name: "JetBrains All Products", Amount: 289, Currency: "EUR", Cycle: "YEARLY", NextPaymentDate: today.AddDate(0, 4, 0), CategoryIDs: []string{"software", "education"}, TypeName: "All Products Pack"},
+		{Name: "iCloud+ 200 GB", Amount: 2.99, Currency: "USD", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -3, 1), CategoryIDs: []string{"cloud"}, RecordPastPayments: true, TypeName: "200 GB"},
 		{Name: "Duolingo Super", Amount: 5.5, Currency: "EUR", Cycle: "WEEKLY", NextPaymentDate: today.AddDate(0, 0, 5), CategoryIDs: []string{"education"}},
-		{Name: "Xbox Game Pass", Amount: 59.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -2, 18), CategoryIDs: []string{"gaming"}, RecordPastPayments: true},
+		{Name: "Xbox Game Pass", Amount: 59.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -2, 18), CategoryIDs: []string{"gaming"}, RecordPastPayments: true, TypeName: "Standard"},
+		{Name: "CityFit", Amount: 119, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, 0, 12), CategoryIDs: []string{gym.ID}, TypeName: "Open"},
 	}
 	for _, in := range samples {
 		if _, err := subs.Create(ctx, u.ID, in); err != nil {

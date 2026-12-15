@@ -21,6 +21,9 @@ type SubscriptionInput struct {
 	CategoryIDs []string
 	Notes       string
 	URL         string
+	// TypeName - typ subskrypcji (np. Premium) z listy użytkownika; nowa
+	// nazwa tworzy typ automatycznie, "" = bez typu.
+	TypeName string
 	// RecordPastPayments - gdy data płatności jest z przeszłości, minione
 	// terminy trafiają do historii płatności.
 	RecordPastPayments bool
@@ -46,15 +49,16 @@ type SubscriptionService struct {
 	categories repository.CategoryRepository
 	payments   repository.PaymentRepository
 	users      repository.UserRepository
+	types      *PlanTypeService
 	currencies *CurrencyService
 	notifier   *NotificationService
 	clock      Clock
 }
 
 func NewSubscriptionService(subs repository.SubscriptionRepository, categories repository.CategoryRepository,
-	payments repository.PaymentRepository, users repository.UserRepository, currencies *CurrencyService,
+	payments repository.PaymentRepository, users repository.UserRepository, types *PlanTypeService, currencies *CurrencyService,
 	notifier *NotificationService, clock Clock) *SubscriptionService {
-	return &SubscriptionService{subs: subs, categories: categories, payments: payments, users: users,
+	return &SubscriptionService{subs: subs, categories: categories, payments: payments, users: users, types: types,
 		currencies: currencies, notifier: notifier, clock: clock}
 }
 
@@ -111,6 +115,9 @@ func (s *SubscriptionService) Create(ctx context.Context, userID string, in Subs
 	if err := sub.ValidateDateRange(now); err != nil {
 		return nil, err
 	}
+	if sub.TypeID, err = s.types.Resolve(ctx, userID, in.TypeName); err != nil {
+		return nil, err
+	}
 	past, err := sub.CatchUp(now)
 	if err != nil {
 		return nil, err
@@ -151,6 +158,9 @@ func (s *SubscriptionService) Update(ctx context.Context, userID, id string, in 
 	}
 	now := s.clock.Now()
 	if err := sub.ValidateDateRange(now); err != nil {
+		return nil, err
+	}
+	if sub.TypeID, err = s.types.Resolve(ctx, sub.UserID, in.TypeName); err != nil {
 		return nil, err
 	}
 	var past []time.Time
@@ -342,6 +352,15 @@ func (s *SubscriptionService) checkCategories(ctx context.Context, userID string
 }
 
 // --- kategorie -------------------------------------------------------------------
+
+// CategoryInput - dane kategorii (słownik administratora albo kategoria
+// własna użytkownika).
+type CategoryInput struct {
+	Name         string
+	Translations map[string]string
+	Color        string
+	Position     *int
+}
 
 // CategoryService - słownik kategorii (WF-04) oraz UC "Zarządzaj
 // kategoriami domyślnymi" (administrator).
