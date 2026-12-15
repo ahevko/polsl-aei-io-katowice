@@ -3,6 +3,7 @@
 // "Generuj raport graficzny", "Przelicz kwoty na walutę użytkownika").
 import { useAuth } from '../../auth/AuthContext'
 import { BarChart, DonutChart } from '../../components/charts/Charts'
+import { useFeedback } from '../../components/ui/Feedback'
 import { Icon } from '../../components/ui/Icon'
 import { ErrorBox, PageHeader, Spinner } from '../../components/ui/Primitives'
 import { useDictionaries } from '../../hooks/useDictionaries'
@@ -25,15 +26,25 @@ const PRESETS: Record<PresetKey, () => [string, string]> = {
 
 export function AnalyticsPage() {
   const i18n = useI18n()
-  const { t, money, month: fmtMonth } = i18n
-  const { api, user } = useAuth()
+  const { t, money, month: fmtMonth, currencyName } = i18n
+  const { api, user, setUser } = useAuth()
+  const { toast } = useFeedback()
   const { query, setQuery } = useRouter()
-  const { categoryName, categoryColor } = useDictionaries()
+  const { currencies, categoryName, categoryColor } = useDictionaries()
   useDocumentTitle(t('nav.analytics'))
 
   const preset = (query.get('period') as PresetKey | null) ?? (query.get('from') ? null : 'around')
   const [from, to] = preset && PRESETS[preset] ? PRESETS[preset]() : [query.get('from') ?? monthISO(-5), query.get('to') ?? monthISO(6)]
   const report = useResource(() => api.analytics.report(from, to), [api, from, to, user?.baseCurrency])
+
+  const setCurrency = async (code: string) => {
+    try {
+      setUser(await api.account.updateSettings({ baseCurrency: code }))
+      toast(t('analytics.currencyChanged', { currency: code }))
+    } catch (err) {
+      toast(errorMessage(err, i18n), 'error')
+    }
+  }
 
   const r = report.data
   const months = r?.months ?? []
@@ -73,6 +84,16 @@ export function AnalyticsPage() {
         <label className="inline-field">
           <span>{t('analytics.to')}</span>
           <input type="month" value={to} min={from} onChange={(e) => e.target.value && setQuery({ period: undefined, from, to: e.target.value })} />
+        </label>
+        <label className="inline-field toolbar-end">
+          <span>{t('analytics.currency')}</span>
+          <select value={user?.baseCurrency ?? 'PLN'} onChange={(e) => void setCurrency(e.target.value)}>
+            {currencies.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code} - {currencyName(c.code)}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
 

@@ -6,12 +6,14 @@ import type {
   CostSummary,
   CurrencyRate,
   NotificationItem,
+  NotificationSettings,
   Occurrence,
   Payment,
   PaymentPreview,
   PaymentQuery,
   PeriodReport,
   SaveResult,
+  SessionInfo,
   Subscription,
   SubscriptionInput,
   SubscriptionQuery,
@@ -40,6 +42,40 @@ export class AuthApi {
   }
   confirmPasswordReset(email: string, code: string, newPassword: string) {
     return this.http.post<void>('/auth/password-reset/confirm', { email, code, newPassword })
+  }
+}
+
+export class AccountApi {
+  private readonly http: HttpClient
+  constructor(http: HttpClient) {
+    this.http = http
+  }
+  updateSettings(settings: { baseCurrency?: string; language?: string; budget?: number }) {
+    return this.http.put<User>('/me/settings', settings)
+  }
+  changePassword(currentPassword: string, newPassword: string) {
+    return this.http.put<void>('/me/password', { currentPassword, newPassword })
+  }
+  deleteAccount(password: string) {
+    return this.http.delete('/me', { password })
+  }
+  notificationSettings() {
+    return this.http.get<NotificationSettings>('/me/notifications')
+  }
+  updateNotificationSettings(settings: NotificationSettings) {
+    return this.http.put<NotificationSettings>('/me/notifications', settings)
+  }
+  sessions() {
+    return this.http.get<SessionInfo[]>('/me/sessions')
+  }
+  revokeSession(id: string) {
+    return this.http.delete(`/me/sessions/${encodeURIComponent(id)}`)
+  }
+  revokeOtherSessions() {
+    return this.http.post<void>('/me/sessions/revoke-others')
+  }
+  exportUrl() {
+    return this.http.url('/me/export')
   }
 }
 

@@ -2,6 +2,7 @@
 // z trybem prywatnym, powiadomieniami i menu konta.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { NotificationItem } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import type { TKey } from '../../i18n/core'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -25,9 +26,11 @@ export const USER_NAV: NavItem[] = [
   { to: '/panel/calendar', label: 'nav.calendar', icon: 'calendar' },
   { to: '/panel/analytics', label: 'nav.analytics', icon: 'pie' },
   { to: '/panel/history', label: 'nav.history', icon: 'receipt' },
+  { to: '/panel/notifications', label: 'nav.notifications', icon: 'bell' },
 ]
 
 export const USER_NAV_BOTTOM: NavItem[] = [
+  { to: '/panel/settings', label: 'nav.settings', icon: 'sliders' },
 ]
 
 
@@ -105,6 +108,7 @@ export function AppLayout({ children, variant }: { children: ReactNode; variant:
             <Logo size={24} />
           </Link>
           <div className="topbar-tools">
+            {variant === 'user' && <NotificationBell unread={unread} onChange={refreshCounters} />}
             {user && <UserMenu email={user.email} variant={variant} />}
           </div>
         </header>
@@ -152,6 +156,78 @@ function useDismiss(open: boolean, close: () => void) {
   return ref
 }
 
+function NotificationBell({ unread, onChange }: { unread: number; onChange: () => void }) {
+  const { t, dateTime } = useI18n()
+  const { api } = useAuth()
+  const { navigate } = useRouter()
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState<NotificationItem[] | null>(null)
+  const close = useCallback(() => setOpen(false), [])
+  const ref = useDismiss(open, close)
+
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    if (next) {
+      api.notifications
+        .list({ channel: 'PUSH', limit: 6 })
+        .then((r) => setItems(r.items))
+        .catch(() => setItems([]))
+    }
+  }
+
+  const readAll = async () => {
+    await api.notifications.markAllRead().catch(() => undefined)
+    setItems((list) => list?.map((n) => ({ ...n, read: true })) ?? null)
+    onChange()
+  }
+
+  return (
+    <div className="dropdown" ref={ref}>
+      <button type="button" className="icon-btn bell" aria-expanded={open} aria-haspopup="true" onClick={toggle} aria-label={t('nav.unread', { count: unread })}>
+        <Icon name="bell" />
+        {unread > 0 && <span className="bell-dot">{unread > 9 ? '9+' : unread}</span>}
+      </button>
+      {open && (
+        <div className="dropdown-panel bell-panel" role="dialog" aria-label={t('nav.notifications')}>
+          <div className="dropdown-head">
+            <strong>{t('nav.notifications')}</strong>
+            {unread > 0 && (
+              <button type="button" className="link-btn" onClick={readAll}>
+                {t('notifications.readAll')}
+              </button>
+            )}
+          </div>
+          {items === null ? (
+            <p className="dropdown-empty">{t('common.loading')}</p>
+          ) : items.length === 0 ? (
+            <p className="dropdown-empty">{t('notifications.emptyShort')}</p>
+          ) : (
+            <ul className="bell-list">
+              {items.map((n) => (
+                <li key={n.id} className={n.read ? '' : 'unread'}>
+                  <strong>{n.title}</strong>
+                  <span>{dateTime(n.sentAt)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            className="btn btn-small btn-block"
+            onClick={() => {
+              setOpen(false)
+              navigate('/panel/notifications')
+            }}
+          >
+            {t('notifications.all')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function UserMenu({ email, variant }: { email: string; variant: 'user' | 'admin' }) {
   const { t } = useI18n()
   const { logout } = useAuth()
@@ -159,6 +235,10 @@ function UserMenu({ email, variant }: { email: string; variant: 'user' | 'admin'
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   const ref = useDismiss(open, close)
+  const go = (to: string) => {
+    setOpen(false)
+    navigate(to)
+  }
   return (
     <div className="dropdown" ref={ref}>
       <button type="button" className="user-chip" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>
@@ -174,6 +254,11 @@ function UserMenu({ email, variant }: { email: string; variant: 'user' | 'admin'
             <span className="muted small">{variant === 'admin' ? t('nav.loggedAs') : t('nav.loggedAs')}</span>
             <span className="masked-email-text">{email}</span>
           </div>
+          {variant === 'user' && (
+            <button type="button" className="menu-item" onClick={() => go('/panel/settings')}>
+              <Icon name="sliders" /> {t('nav.settings')}
+            </button>
+          )}
           <div className="menu-row">
             <ThemeSwitcher />
           </div>

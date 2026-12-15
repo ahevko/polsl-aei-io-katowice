@@ -105,7 +105,11 @@ export function DashboardPage() {
               <p className="receipt-monthly">{t('dashboard.bill.note')}</p>
               {s.budget.amount > 0 ? (
                 <BudgetBar used={s.monthlyTotal.amount} budget={s.budget.amount} currency={cur} />
-              ) : null}
+              ) : (
+                <Link to="/panel/settings?tab=profile" className="receipt-more">
+                  <Icon name="target" size={15} /> {t('dashboard.budget.set')}
+                </Link>
+              )}
             </section>
 
             <section className="panel" aria-labelledby="upcoming-title">

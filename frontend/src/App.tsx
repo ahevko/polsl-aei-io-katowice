@@ -11,10 +11,12 @@ import { AnalyticsPage } from './pages/app/AnalyticsPage'
 import { CalendarPage } from './pages/app/CalendarPage'
 import { DashboardPage } from './pages/app/DashboardPage'
 import { HistoryPage } from './pages/app/HistoryPage'
+import { NotificationsPage } from './pages/app/NotificationsPage'
+import { SettingsPage } from './pages/app/SettingsPage'
 import { SubscriptionDetailsPage } from './pages/app/SubscriptionDetailsPage'
 import { SubscriptionEditorPage } from './pages/app/SubscriptionEditorPage'
 import { SubscriptionsPage } from './pages/app/SubscriptionsPage'
-import { LoginPage, RegisterPage } from './pages/public/AuthPages'
+import { LoginPage, RegisterPage, ResetPasswordPage } from './pages/public/AuthPages'
 import { NotFoundPage } from './pages/public/InfoPages'
 import { Navigate, matchPath, useRouter } from './router/Router'
 
@@ -30,6 +32,7 @@ const ROUTES: RouteDef[] = [
   { path: '/', access: 'guest', render: () => <Navigate to="/login" /> },
   { path: '/login', access: 'guest', render: () => <LoginPage /> },
   { path: '/register', access: 'guest', render: () => <RegisterPage /> },
+  { path: '/reset-password', access: 'guest', render: () => <ResetPasswordPage /> },
 
   { path: '/panel', access: 'user', render: () => <DashboardPage /> },
   { path: '/panel/subscriptions', access: 'user', render: () => <SubscriptionsPage /> },
@@ -39,6 +42,8 @@ const ROUTES: RouteDef[] = [
   { path: '/panel/calendar', access: 'user', render: () => <CalendarPage /> },
   { path: '/panel/analytics', access: 'user', render: () => <AnalyticsPage /> },
   { path: '/panel/history', access: 'user', render: () => <HistoryPage /> },
+  { path: '/panel/notifications', access: 'user', render: () => <NotificationsPage /> },
+  { path: '/panel/settings', access: 'user', render: () => <SettingsPage /> },
 
 ]
 
