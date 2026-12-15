@@ -39,6 +39,15 @@ type Subscription struct {
 	Notes           string             `json:"notes"`
 	URL             string             `json:"url"`
 	CreatedAt       time.Time          `json:"createdAt"`
+	// TypeID - typ (plan) subskrypcji z listy właściciela, np. Premium;
+	// TypeName jest tylko do odczytu (nazwa typu).
+	TypeID   string `json:"typeId,omitempty"`
+	TypeName string `json:"typeName,omitempty"`
+	// OwnerShareBP - udział właściciela w kosztach (pb, 10000 = 100%),
+	// Members - pozostali uczestnicy subskrypcji współdzielonej.
+	OwnerShareBP int      `json:"ownerShareBp"`
+	Members      []Member `json:"members"`
+	OwnerEmail   string   `json:"ownerEmail,omitempty"` // tylko do odczytu
 }
 
 // NewSubscription tworzy aktywną subskrypcję i waliduje jej dane.
@@ -53,6 +62,7 @@ func NewSubscription(userID, name string, price Money, cycle BillingCycle, next 
 		CategoryIDs:     append([]string(nil), categoryIDs...),
 		Status:          StatusActive,
 		CreatedAt:       now,
+		OwnerShareBP:    FullShare,
 	}
 	if err := s.Validate(); err != nil {
 		return nil, err

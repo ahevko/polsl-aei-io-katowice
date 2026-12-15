@@ -35,8 +35,12 @@ type UserRepository interface {
 
 // SubscriptionRepository - dostęp do subskrypcji.
 type SubscriptionRepository interface {
+	// Add i Update zapisują też uczestników (Members) i kategorie każdego
+	// z nich - subskrypcja jest jednym agregatem.
 	Add(ctx context.Context, s *domain.Subscription) error
 	GetByID(ctx context.Context, id string) (*domain.Subscription, error)
+	// ListByUser - subskrypcje użytkownika: własne oraz te, do których go
+	// zaproszono (w każdym statusie zaproszenia).
 	ListByUser(ctx context.Context, userID string) ([]*domain.Subscription, error)
 	ListActive(ctx context.Context) ([]*domain.Subscription, error)
 	ListDue(ctx context.Context, day time.Time) ([]*domain.Subscription, error)
@@ -51,14 +55,42 @@ type SubscriptionRepository interface {
 	ReassignCategory(ctx context.Context, from, to string) (int, error)
 }
 
-// CategoryRepository - dostęp do słownika kategorii.
+// CategoryRepository - dostęp do kategorii: systemowych (słownik
+// administratora) i własnych kategorii użytkowników.
 type CategoryRepository interface {
-	List(ctx context.Context) ([]domain.Category, error)
+	// List - kategorie systemowe oraz własne kategorie użytkownika ownerID
+	// ("" = tylko systemowe).
+	List(ctx context.Context, ownerID string) ([]domain.Category, error)
 	Get(ctx context.Context, id string) (domain.Category, error)
 	Add(ctx context.Context, c domain.Category) error
 	Update(ctx context.Context, c domain.Category) error
 	Delete(ctx context.Context, id string) error
-	ExistAll(ctx context.Context, ids []string) (bool, error)
+	// ExistAll - czy wszystkie kategorie istnieją i są widoczne dla ownerID.
+	ExistAll(ctx context.Context, ownerID string, ids []string) (bool, error)
+	CountByOwner(ctx context.Context, ownerID string) (int, error)
+}
+
+// PlanTypeRepository - typy subskrypcji (np. Premium) definiowane przez
+// użytkowników.
+type PlanTypeRepository interface {
+	ListByUser(ctx context.Context, userID string) ([]*domain.PlanType, error)
+	Get(ctx context.Context, id string) (*domain.PlanType, error)
+	Add(ctx context.Context, t *domain.PlanType) error
+	Update(ctx context.Context, t *domain.PlanType) error
+	Delete(ctx context.Context, id string) error
+	// CountUsage - liczba subskrypcji z danym typem.
+	CountUsage(ctx context.Context, id string) (int, error)
+}
+
+// CatalogRepository - katalog popularnych usług z planami i cenami.
+type CatalogRepository interface {
+	// List - usługi z planami; activeOnly = tylko widoczne dla użytkowników.
+	List(ctx context.Context, activeOnly bool) ([]*domain.CatalogEntry, error)
+	Get(ctx context.Context, id string) (*domain.CatalogEntry, error)
+	// Save dodaje albo nadpisuje usługę razem z planami i cenami.
+	Save(ctx context.Context, e *domain.CatalogEntry) error
+	Delete(ctx context.Context, id string) error
+	Count(ctx context.Context) (int, error)
 }
 
 // PaymentQuery - filtr historii płatności.
@@ -133,6 +165,8 @@ type Repositories struct {
 	Users         UserRepository
 	Subscriptions SubscriptionRepository
 	Categories    CategoryRepository
+	PlanTypes     PlanTypeRepository
+	Catalog       CatalogRepository
 	Payments      PaymentRepository
 	Notifications NotificationRepository
 	Currencies    CurrencyRepository

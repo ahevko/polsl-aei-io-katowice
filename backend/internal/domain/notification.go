@@ -12,6 +12,7 @@ const (
 	KindReminder NotificationKind = "REMINDER" // przypomnienie o płatności (WF-02)
 	KindSupport  NotificationKind = "SUPPORT"  // odpowiedź na zgłoszenie
 	KindSystem   NotificationKind = "SYSTEM"   // komunikat systemowy
+	KindSharing  NotificationKind = "SHARING"  // zaproszenia i zmiany subskrypcji współdzielonych
 )
 
 // Channel - kanał powiadomienia (diagram "Powiadomienia": e-mail / push).
@@ -43,7 +44,8 @@ type Notification struct {
 // IsRead - czy użytkownik przeczytał powiadomienie.
 func (n *Notification) IsRead() bool { return n.ReadAt != nil }
 
-// NotificationKey buduje klucz unikalności przypomnienia.
-func NotificationKey(subID string, paymentDate time.Time, daysBefore int, ch Channel) string {
-	return fmt.Sprintf("%s|%s|%d|%s", subID, paymentDate.Format("2006-01-02"), daysBefore, ch)
+// NotificationKey buduje klucz unikalności przypomnienia (subskrypcja
+// współdzielona ma kilku odbiorców, więc klucz zawiera też użytkownika).
+func NotificationKey(subID, userID string, paymentDate time.Time, daysBefore int, ch Channel) string {
+	return fmt.Sprintf("%s|%s|%s|%d|%s", subID, userID, paymentDate.Format("2006-01-02"), daysBefore, ch)
 }

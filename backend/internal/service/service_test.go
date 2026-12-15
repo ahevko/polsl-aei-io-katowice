@@ -66,12 +66,12 @@ func newFixture(t *testing.T) *fixture {
 	f.auth = NewAuthService(f.repos.Users, hasher, f.sessions, f.events, f.clock)
 	f.account = NewAccountService(f.repos, hasher, f.sessions, security.NewResetCodeStore(ResetCodeTTL), f.email, f.curr, f.events, f.clock)
 	f.cats = NewCategoryService(f.repos.Categories, f.repos.Subscriptions, f.events)
-	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.curr, f.clock)
+	f.notifs = NewNotificationService(f.repos.Subscriptions, f.repos.Users, f.repos.Notifications, f.email, f.events, f.clock)
+	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.repos.Users, f.curr, f.notifs, f.clock)
 	f.search = NewSubscriptionSearchService(f.repos.Subscriptions, conv)
 	f.analyt = NewAnalyticsService(f.repos.Subscriptions, f.repos.Users, f.repos.Categories, conv, f.clock)
 	f.report = NewReportService(f.repos.Subscriptions, f.repos.Payments, f.repos.Users, f.repos.Categories, conv, f.clock)
 	f.history = NewPaymentHistoryService(f.repos.Payments, f.repos.Subscriptions, f.repos.Users, f.curr, conv, f.clock)
-	f.notifs = NewNotificationService(f.repos.Subscriptions, f.repos.Users, f.repos.Notifications, f.email, f.events, f.clock)
 	f.worker = NewBillingWorker(f.repos, f.notifs, f.curr, f.sessions, f.events, f.clock, logger)
 	f.must(f.curr.EnsureDefaults(f.ctx))
 	f.must(f.cats.EnsureDefaults(f.ctx))
@@ -425,7 +425,7 @@ func TestSummaryAndUpcoming(t *testing.T) {
 	f.add(u.ID, "JetBrains", 120, "EUR", "YEARLY", "2027-03-01", "software", "education")
 	budget := int64(10000)
 	_, _ = f.account.UpdateSettings(f.ctx, u.ID, AccountSettings{BudgetMinor: &budget})
-	s, err := f.analyt.Summary(f.ctx, u.ID)
+	s, err := f.analyt.Summary(f.ctx, u.ID, AnalyticsOptions{})
 	f.must(err)
 	// 49 + 120*4.25/12 = 49 + 42.50 = 91.50 zł miesięcznie
 	if s.MonthlyTotal.Minor != 9150 || s.YearlyTotal.Minor != 49*12*100+51000 || s.Budget.Minor != 10000 {
@@ -441,11 +441,11 @@ func TestSummaryAndUpcoming(t *testing.T) {
 	if len(s.Upcoming) != 1 || s.Next30Days.Minor != 4900 || s.TopSubscriptions[0].Name != "Netflix" {
 		t.Fatalf("najbliższe 30 dni: %+v", s.Upcoming)
 	}
-	occ, base, err := f.analyt.Upcoming(f.ctx, u.ID, day("2026-11-01"), day("2027-01-31"))
+	occ, base, err := f.analyt.Upcoming(f.ctx, u.ID, AnalyticsOptions{}, day("2026-11-01"), day("2027-01-31"))
 	if err != nil || base != domain.PLN || len(occ) != 3 || !occ[0].Date.Equal(day("2026-11-20")) {
 		t.Fatalf("kalendarz: %v %v", occ, err)
 	}
-	if _, _, err := f.analyt.Upcoming(f.ctx, u.ID, day("2026-11-01"), day("2027-06-01")); reason(err) != "range_invalid" {
+	if _, _, err := f.analyt.Upcoming(f.ctx, u.ID, AnalyticsOptions{}, day("2026-11-01"), day("2027-06-01")); reason(err) != "range_invalid" {
 		t.Fatal("za długi przedział kalendarza")
 	}
 }
@@ -456,7 +456,7 @@ func TestReport(t *testing.T) {
 	_, err := f.subs.Create(f.ctx, u.ID, SubscriptionInput{Name: "Netflix", Amount: 49, Currency: "PLN", Cycle: "MONTHLY",
 		NextPaymentDate: day("2026-09-17"), CategoryIDs: []string{"streaming"}, RecordPastPayments: true})
 	f.must(err)
-	rep, err := f.report.Report(f.ctx, u.ID, day("2026-09-01"), day("2027-01-01"))
+	rep, err := f.report.Report(f.ctx, u.ID, AnalyticsOptions{}, day("2026-09-01"), day("2027-01-01"))
 	f.must(err)
 	if len(rep.Months) != 5 || rep.Total.Minor != 5*4900 || !rep.Months[2].Projected || rep.Months[1].Projected {
 		t.Fatalf("raport: %+v", rep)
@@ -464,7 +464,7 @@ func TestReport(t *testing.T) {
 	if len(rep.BySubscription) != 1 || rep.BySubscription[0].Monthly.Minor != 5*4900 {
 		t.Fatalf("według subskrypcji: %+v", rep.BySubscription)
 	}
-	if _, err := f.report.Report(f.ctx, u.ID, day("2026-01-01"), day("2028-06-01")); reason(err) != "range_too_long" {
+	if _, err := f.report.Report(f.ctx, u.ID, AnalyticsOptions{}, day("2026-01-01"), day("2028-06-01")); reason(err) != "range_too_long" {
 		t.Fatal("limit 24 miesięcy")
 	}
 }

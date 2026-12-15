@@ -61,7 +61,8 @@ func newEnv(t *testing.T) *env {
 
 	h := NewRouter(Dependencies{
 		Auth: auth, Accounts: service.NewAccountService(repos, hasher, sessions, security.NewResetCodeStore(time.Minute), outbox, curr, events, clock),
-		Sessions: sessions, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, curr, clock),
+		Sessions: sessions, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, repos.Users,
+			curr, notifs, clock),
 		Search: service.NewSubscriptionSearchService(repos.Subscriptions, conv), Categories: cats, Currencies: curr,
 		Analytics:     service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, conv, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, conv, clock),

@@ -39,42 +39,58 @@ func (s *NotificationService) SendReminders(ctx context.Context, today time.Time
 	sent := 0
 	users := map[string]*domain.User{}
 	for _, sub := range subs {
-		u, ok := users[sub.UserID]
-		if !ok {
-			if u, err = s.users.GetByID(ctx, sub.UserID); err != nil {
-				continue
+		// przypomnienie dostaje właściciel i każdy zaakceptowany uczestnik
+		// (z kwotą swojego udziału)
+		recipients := []string{sub.UserID}
+		for _, m := range sub.Members {
+			if m.Status == domain.MemberAccepted {
+				recipients = append(recipients, m.UserID)
 			}
-			users[sub.UserID] = u
 		}
-		if !u.NotifyEnabled || u.Blocked {
+		for _, uid := range recipients {
+			u, ok := users[uid]
+			if !ok {
+				if u, err = s.users.GetByID(ctx, uid); err != nil {
+					continue
+				}
+				users[uid] = u
+			}
+			n, err := s.remind(ctx, u, sub, today)
+			sent += n
+			if err != nil {
+				return sent, err
+			}
+		}
+	}
+	return sent, nil
+}
+
+// remind wysyła użytkownikowi przypomnienia o jednej subskrypcji w dniach
+// i kanałach z jego ustawień.
+func (s *NotificationService) remind(ctx context.Context, u *domain.User, sub *domain.Subscription, today time.Time) (int, error) {
+	if !u.NotifyEnabled || u.Blocked {
+		return 0, nil
+	}
+	days := u.ReminderDays
+	if len(days) == 0 {
+		days = domain.DefaultReminderDays
+	}
+	sent := 0
+	for _, d := range days {
+		if !sub.NextPaymentDate.Equal(today.AddDate(0, 0, d)) {
 			continue
 		}
-		days := u.ReminderDays
-		if len(days) == 0 {
-			days = domain.DefaultReminderDays
-		}
-		for _, d := range days {
-			if !sub.NextPaymentDate.Equal(today.AddDate(0, 0, d)) {
+		title, body := notify.Reminder(u.Language, sub.Name, d, sub.NextPaymentDate, sub.PriceFor(u.ID, false))
+		for _, ch := range []domain.Channel{domain.ChannelEmail, domain.ChannelPush} {
+			if (ch == domain.ChannelEmail && !u.NotifyEmail) || (ch == domain.ChannelPush && !u.NotifyPush) {
 				continue
 			}
-			title, body := notify.Reminder(u.Language, sub.Name, d, sub.NextPaymentDate, sub.Price)
-			if u.NotifyEmail {
-				ok, err := s.deliver(ctx, u, sub, d, domain.ChannelEmail, title, body)
-				if err != nil {
-					return sent, err
-				}
-				if ok {
-					sent++
-				}
+			ok, err := s.deliver(ctx, u, sub, d, ch, title, body)
+			if err != nil {
+				return sent, err
 			}
-			if u.NotifyPush {
-				ok, err := s.deliver(ctx, u, sub, d, domain.ChannelPush, title, body)
-				if err != nil {
-					return sent, err
-				}
-				if ok {
-					sent++
-				}
+			if ok {
+				sent++
 			}
 		}
 	}
@@ -84,7 +100,7 @@ func (s *NotificationService) SendReminders(ctx context.Context, today time.Time
 // deliver wysyła jedno przypomnienie danym kanałem (UC "Wyślij przypomnienie
 // e-mail" / "Wyślij powiadomienie push") i zapisuje je w rejestrze.
 func (s *NotificationService) deliver(ctx context.Context, u *domain.User, sub *domain.Subscription, days int, ch domain.Channel, title, body string) (bool, error) {
-	key := domain.NotificationKey(sub.ID, sub.NextPaymentDate, days, ch)
+	key := domain.NotificationKey(sub.ID, u.ID, sub.NextPaymentDate, days, ch)
 	if done, err := s.notifications.ExistsKey(ctx, key); err != nil || done {
 		return false, err
 	}
@@ -112,8 +128,18 @@ func (s *NotificationService) deliver(ctx context.Context, u *domain.User, sub *
 // Notify wysyła użytkownikowi powiadomienie w aplikacji i opcjonalnie e-mail
 // (np. odpowiedź administratora na zgłoszenie).
 func (s *NotificationService) Notify(ctx context.Context, u *domain.User, kind domain.NotificationKind, title, body string, email bool) error {
+	return s.NotifyAbout(ctx, u, "", kind, title, body, email)
+}
+
+// NotifyAbout - jak Notify, ale powiadomienie wskazuje subskrypcję (np.
+// zaproszenie do współdzielenia otwiera jej szczegóły).
+func (s *NotificationService) NotifyAbout(ctx context.Context, u *domain.User, subscriptionID string, kind domain.NotificationKind, title, body string, email bool) error {
+	if u.Blocked {
+		return nil
+	}
 	now := s.clock.Now()
-	n := &domain.Notification{ID: domain.NewID(), UserID: u.ID, Kind: kind, Channel: domain.ChannelPush, Title: title, Body: body, SentAt: now}
+	n := &domain.Notification{ID: domain.NewID(), UserID: u.ID, SubscriptionID: subscriptionID, Kind: kind, Channel: domain.ChannelPush,
+		Title: title, Body: body, SentAt: now}
 	if err := s.notifications.Add(ctx, n); err != nil {
 		return err
 	}

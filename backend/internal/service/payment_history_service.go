@@ -129,13 +129,15 @@ func formatAmount(m domain.Money, lang string) string {
 }
 
 var csvHeaders = map[string][]string{
-	"pl": {"data", "subskrypcja", "kwota", "waluta", "kwota_w_walucie_bazowej", "waluta_bazowa", "zrodlo"},
-	"en": {"date", "subscription", "amount", "currency", "amount_in_base_currency", "base_currency", "source"},
+	"pl": {"data", "subskrypcja", "kwota", "waluta", "kwota_w_walucie_bazowej", "waluta_bazowa", "zrodlo", "cala_platnosc", "udzial_procent"},
+	"en": {"date", "subscription", "amount", "currency", "amount_in_base_currency", "base_currency", "source", "total_payment", "share_percent"},
 }
 
 // ExportCSV zapisuje historię w formacie CSV (separator ';' i BOM UTF-8,
 // aby plik poprawnie otwierał się w Excelu; w języku polskim przecinek
-// dziesiętny). Ten sam format przyjmuje import.
+// dziesiętny). Ten sam format przyjmuje import. "kwota" to część
+// użytkownika - przy subskrypcji współdzielonej obok jest cała płatność
+// i procent udziału.
 func (s *PaymentHistoryService) ExportCSV(ctx context.Context, userID string, q repository.PaymentQuery, w io.Writer) error {
 	entries, u, err := s.History(ctx, userID, q)
 	if err != nil {
@@ -160,10 +162,23 @@ func (s *PaymentHistoryService) ExportCSV(ctx context.Context, userID string, q 
 			formatAmount(e.Converted, u.Language),
 			string(u.BaseCurrency),
 			string(e.Payment.Source),
+			formatAmount(e.Payment.Total, u.Language),
+			formatShare(e.Payment.ShareBP, u.Language),
 		})
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+func formatShare(bp int, lang string) string {
+	if bp <= 0 {
+		bp = domain.FullShare
+	}
+	s := strconv.FormatFloat(float64(bp)/100, 'f', -1, 64)
+	if lang == "pl" {
+		s = strings.Replace(s, ".", ",", 1)
+	}
+	return s
 }
 
 // --- import CSV ------------------------------------------------------------------

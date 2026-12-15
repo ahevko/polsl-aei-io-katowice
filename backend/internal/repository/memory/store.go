@@ -18,6 +18,8 @@ type Store struct {
 	users         map[string]domain.User
 	subscriptions map[string]domain.Subscription
 	categories    map[string]domain.Category
+	planTypes     map[string]domain.PlanType
+	catalog       map[string]domain.CatalogEntry
 	payments      map[string]domain.Payment
 	notifications map[string]domain.Notification
 	currencies    map[domain.Currency]domain.CurrencyRate
@@ -31,6 +33,8 @@ func NewStore() *Store {
 		users:         map[string]domain.User{},
 		subscriptions: map[string]domain.Subscription{},
 		categories:    map[string]domain.Category{},
+		planTypes:     map[string]domain.PlanType{},
+		catalog:       map[string]domain.CatalogEntry{},
 		payments:      map[string]domain.Payment{},
 		notifications: map[string]domain.Notification{},
 		currencies:    map[domain.Currency]domain.CurrencyRate{},
@@ -45,6 +49,8 @@ func New() repository.Repositories {
 		Users:         &UserRepository{s},
 		Subscriptions: &SubscriptionRepository{s},
 		Categories:    &CategoryRepository{s},
+		PlanTypes:     &PlanTypeRepository{s},
+		Catalog:       &CatalogRepository{s},
 		Payments:      &PaymentRepository{s},
 		Notifications: &NotificationRepository{s},
 		Currencies:    &CurrencyRepository{s},
@@ -67,7 +73,33 @@ func cloneUser(u domain.User) *domain.User {
 
 func cloneSub(s domain.Subscription) *domain.Subscription {
 	s.CategoryIDs = append([]string(nil), s.CategoryIDs...)
+	members := make([]domain.Member, len(s.Members))
+	for i, m := range s.Members {
+		m.CategoryIDs = append([]string(nil), m.CategoryIDs...)
+		if m.RespondedAt != nil {
+			t := *m.RespondedAt
+			m.RespondedAt = &t
+		}
+		members[i] = m
+	}
+	s.Members = members
 	return &s
+}
+
+// withRefs uzupełnia pola tylko do odczytu (nazwa typu, e-maile uczestników)
+// tak, jak robi to złączenie tabel w bazie. Wymaga blokady magazynu.
+func (st *Store) withRefs(s *domain.Subscription) *domain.Subscription {
+	s.TypeName = ""
+	if t, ok := st.planTypes[s.TypeID]; ok && s.TypeID != "" {
+		s.TypeName = t.Name
+	} else {
+		s.TypeID = ""
+	}
+	for i := range s.Members {
+		s.Members[i].Email = st.users[s.Members[i].UserID].Email
+	}
+	s.OwnerEmail = st.users[s.UserID].Email
+	return s
 }
 
 func cloneCategory(c domain.Category) domain.Category {

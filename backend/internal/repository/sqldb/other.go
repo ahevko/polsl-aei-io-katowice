@@ -25,7 +25,7 @@ var (
 // nazw jako JSON).
 type CategoryRepository struct{ d *DB }
 
-const categoryCols = "id, name, translations, color, position"
+const categoryCols = "id, name, translations, color, position, COALESCE(owner_id, '')"
 
 func scanCategory(row scanner) (domain.Category, error) {
 	var (
@@ -33,7 +33,7 @@ func scanCategory(row scanner) (domain.Category, error) {
 		tr  string
 		pos int64
 	)
-	if err := row.Scan(&c.ID, &c.Name, &tr, &c.Color, &pos); err != nil {
+	if err := row.Scan(&c.ID, &c.Name, &tr, &c.Color, &pos, &c.OwnerID); err != nil {
 		return domain.Category{}, notFound(err)
 	}
 	c.Position = int(pos)
@@ -50,8 +50,10 @@ func translationsJSON(m map[string]string) string {
 	return string(b)
 }
 
-func (r *CategoryRepository) List(ctx context.Context) ([]domain.Category, error) {
-	rows, err := r.d.query(ctx, r.d.sql, "SELECT "+categoryCols+" FROM categories ORDER BY position, name")
+func (r *CategoryRepository) List(ctx context.Context, ownerID string) ([]domain.Category, error) {
+	// najpierw systemowe, potem własne użytkownika
+	rows, err := r.d.query(ctx, r.d.sql, "SELECT "+categoryCols+` FROM categories
+		WHERE owner_id IS NULL OR owner_id = ? ORDER BY owner_id IS NOT NULL, position, name`, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -72,8 +74,8 @@ func (r *CategoryRepository) Get(ctx context.Context, id string) (domain.Categor
 }
 
 func (r *CategoryRepository) Add(ctx context.Context, c domain.Category) error {
-	_, err := r.d.exec(ctx, r.d.sql, "INSERT INTO categories ("+categoryCols+") VALUES (?,?,?,?,?)",
-		c.ID, c.Name, translationsJSON(c.Translations), c.Color, c.Position)
+	_, err := r.d.exec(ctx, r.d.sql, "INSERT INTO categories (id, name, translations, color, position, owner_id) VALUES (?,?,?,?,?,?)",
+		c.ID, c.Name, translationsJSON(c.Translations), c.Color, c.Position, nullString(c.OwnerID))
 	if isUnique(err) {
 		return domain.ErrConflict
 	}
@@ -89,7 +91,7 @@ func (r *CategoryRepository) Delete(ctx context.Context, id string) error {
 	return mustAffect(r.d.exec(ctx, r.d.sql, "DELETE FROM categories WHERE id = ?", id))
 }
 
-func (r *CategoryRepository) ExistAll(ctx context.Context, ids []string) (bool, error) {
+func (r *CategoryRepository) ExistAll(ctx context.Context, ownerID string, ids []string) (bool, error) {
 	uniq := map[string]bool{}
 	args := make([]any, 0, len(ids))
 	for _, id := range ids {
@@ -101,8 +103,13 @@ func (r *CategoryRepository) ExistAll(ctx context.Context, ids []string) (bool, 
 	if len(args) == 0 {
 		return true, nil
 	}
-	n, err := r.d.count(ctx, "SELECT COUNT(*) FROM categories WHERE id IN ("+placeholders(len(args))+")", args...)
+	n, err := r.d.count(ctx, "SELECT COUNT(*) FROM categories WHERE (owner_id IS NULL OR owner_id = ?) AND id IN ("+
+		placeholders(len(args))+")", append([]any{ownerID}, args...)...)
 	return n == len(args), err
+}
+
+func (r *CategoryRepository) CountByOwner(ctx context.Context, ownerID string) (int, error) {
+	return r.d.count(ctx, "SELECT COUNT(*) FROM categories WHERE owner_id = ?", ownerID)
 }
 
 // --- płatności -----------------------------------------------------------------
@@ -110,26 +117,30 @@ func (r *CategoryRepository) ExistAll(ctx context.Context, ids []string) (bool, 
 // PaymentRepository - historia płatności (tabela payments).
 type PaymentRepository struct{ d *DB }
 
-const paymentCols = "id, user_id, subscription_id, subscription_name, date, amount_minor, currency, source, created_at"
+const paymentCols = `id, user_id, subscription_id, subscription_name, date, amount_minor, currency, source, created_at,
+	total_minor, share_bp, covered_minor, group_id`
 
 func scanPayment(row scanner) (*domain.Payment, error) {
 	var (
 		p             domain.Payment
 		cur, src      string
 		date, created timeVal
+		share         int64
 	)
-	if err := row.Scan(&p.ID, &p.UserID, &p.SubscriptionID, &p.SubscriptionName, &date, &p.Amount.Minor, &cur, &src, &created); err != nil {
+	if err := row.Scan(&p.ID, &p.UserID, &p.SubscriptionID, &p.SubscriptionName, &date, &p.Amount.Minor, &cur, &src, &created,
+		&p.Total.Minor, &share, &p.Covered.Minor, &p.GroupID); err != nil {
 		return nil, notFound(err)
 	}
 	p.Date, p.CreatedAt = domain.DateOnly(date.T), created.T
 	p.Amount.Currency, p.Source = domain.Currency(cur), domain.PaymentSource(src)
+	p.Total.Currency, p.Covered.Currency, p.ShareBP = p.Amount.Currency, p.Amount.Currency, int(share)
 	return &p, nil
 }
 
 func (r *PaymentRepository) Add(ctx context.Context, p *domain.Payment) error {
-	_, err := r.d.exec(ctx, r.d.sql, "INSERT INTO payments ("+paymentCols+") VALUES (?,?,?,?,?,?,?,?,?)",
+	_, err := r.d.exec(ctx, r.d.sql, "INSERT INTO payments ("+paymentCols+") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
 		p.ID, p.UserID, p.SubscriptionID, p.SubscriptionName, r.d.date(p.Date), p.Amount.Minor,
-		string(p.Amount.Currency), string(p.Source), r.d.ts(p.CreatedAt))
+		string(p.Amount.Currency), string(p.Source), r.d.ts(p.CreatedAt), p.Total.Minor, p.ShareBP, p.Covered.Minor, p.GroupID)
 	return err
 }
 
@@ -166,8 +177,8 @@ func (r *PaymentRepository) GetByID(ctx context.Context, id string) (*domain.Pay
 }
 
 func (r *PaymentRepository) Update(ctx context.Context, p *domain.Payment) error {
-	return mustAffect(r.d.exec(ctx, r.d.sql, "UPDATE payments SET date = ?, amount_minor = ?, currency = ? WHERE id = ?",
-		r.d.date(p.Date), p.Amount.Minor, string(p.Amount.Currency), p.ID))
+	return mustAffect(r.d.exec(ctx, r.d.sql, `UPDATE payments SET date = ?, amount_minor = ?, currency = ?, total_minor = ?,
+		covered_minor = ? WHERE id = ?`, r.d.date(p.Date), p.Amount.Minor, string(p.Amount.Currency), p.Total.Minor, p.Covered.Minor, p.ID))
 }
 
 func (r *PaymentRepository) Delete(ctx context.Context, id string) error {

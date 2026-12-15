@@ -97,6 +97,8 @@ func (d *DB) Repositories() repository.Repositories {
 		Users:         &UserRepository{d},
 		Subscriptions: &SubscriptionRepository{d},
 		Categories:    &CategoryRepository{d},
+		PlanTypes:     &PlanTypeRepository{d},
+		Catalog:       &CatalogRepository{d},
 		Payments:      &PaymentRepository{d},
 		Notifications: &NotificationRepository{d},
 		Currencies:    &CurrencyRepository{d},

@@ -76,6 +76,32 @@ func (r *UserRepository) Delete(_ context.Context, id string) error {
 		return domain.ErrNotFound
 	}
 	delete(r.s.users, id)
+	// jak ON DELETE CASCADE w bazie: typy, własne kategorie i udział
+	// w cudzych subskrypcjach znikają razem z kontem
+	for tid, t := range r.s.planTypes {
+		if t.UserID == id {
+			delete(r.s.planTypes, tid)
+		}
+	}
+	for cid, c := range r.s.categories {
+		if c.OwnerID == id {
+			delete(r.s.categories, cid)
+		}
+	}
+	for sid, stored := range r.s.subscriptions {
+		if stored.Member(id) == nil {
+			continue
+		}
+		sub := cloneSub(stored)
+		kept := sub.Members[:0]
+		for _, m := range sub.Members {
+			if m.UserID != id {
+				kept = append(kept, m)
+			}
+		}
+		sub.Members = kept
+		r.s.subscriptions[sid] = *sub
+	}
 	return nil
 }
 
@@ -135,7 +161,7 @@ func (r *SubscriptionRepository) GetByID(_ context.Context, id string) (*domain.
 	if !ok {
 		return nil, domain.ErrNotFound
 	}
-	return cloneSub(sub), nil
+	return r.s.withRefs(cloneSub(sub)), nil
 }
 
 func (r *SubscriptionRepository) filter(keep func(domain.Subscription) bool) []*domain.Subscription {
@@ -144,7 +170,7 @@ func (r *SubscriptionRepository) filter(keep func(domain.Subscription) bool) []*
 	var out []*domain.Subscription
 	for _, sub := range r.s.subscriptions {
 		if keep(sub) {
-			out = append(out, cloneSub(sub))
+			out = append(out, r.s.withRefs(cloneSub(sub)))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -157,7 +183,7 @@ func (r *SubscriptionRepository) filter(keep func(domain.Subscription) bool) []*
 }
 
 func (r *SubscriptionRepository) ListByUser(_ context.Context, userID string) ([]*domain.Subscription, error) {
-	return r.filter(func(s domain.Subscription) bool { return s.UserID == userID }), nil
+	return r.filter(func(s domain.Subscription) bool { return s.RoleOf(userID) != domain.RoleNone }), nil
 }
 
 func (r *SubscriptionRepository) ListActive(_ context.Context) ([]*domain.Subscription, error) {
@@ -210,26 +236,59 @@ func (r *SubscriptionRepository) Count(_ context.Context) (int, error) {
 }
 
 func (r *SubscriptionRepository) CountByCategory(_ context.Context, categoryID string) (int, error) {
-	return len(r.filter(func(s domain.Subscription) bool { return s.HasCategory(categoryID) })), nil
+	n := 0
+	for _, s := range r.filter(func(domain.Subscription) bool { return true }) {
+		n += countCat(s.CategoryIDs, categoryID)
+		for _, m := range s.Members {
+			n += countCat(m.CategoryIDs, categoryID)
+		}
+	}
+	return n, nil
+}
+
+func countCat(cats []string, id string) int {
+	for _, c := range cats {
+		if c == id {
+			return 1
+		}
+	}
+	return 0
+}
+
+// replaceCat usuwa kategorię from i dopisuje to (bez duplikatów).
+func replaceCat(cats []string, from, to string) ([]string, bool) {
+	if countCat(cats, from) == 0 {
+		return cats, false
+	}
+	var out []string
+	for _, c := range cats {
+		if c != from && c != to {
+			out = append(out, c)
+		}
+	}
+	return append(out, to), true
 }
 
 func (r *SubscriptionRepository) ReassignCategory(_ context.Context, from, to string) (int, error) {
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()
 	n := 0
-	for id, sub := range r.s.subscriptions {
-		if !sub.HasCategory(from) {
-			continue
+	for id, stored := range r.s.subscriptions {
+		sub := cloneSub(stored)
+		var changed bool
+		if sub.CategoryIDs, changed = replaceCat(sub.CategoryIDs, from, to); changed {
+			n++
 		}
-		var cats []string
-		for _, c := range sub.CategoryIDs {
-			if c != from && c != to {
-				cats = append(cats, c)
+		for i := range sub.Members {
+			var ch bool
+			if sub.Members[i].CategoryIDs, ch = replaceCat(sub.Members[i].CategoryIDs, from, to); ch {
+				n++
+				changed = true
 			}
 		}
-		sub.CategoryIDs = append(cats, to)
-		r.s.subscriptions[id] = *cloneSub(sub)
-		n++
+		if changed {
+			r.s.subscriptions[id] = *sub
+		}
 	}
 	return n, nil
 }
@@ -238,14 +297,19 @@ func (r *SubscriptionRepository) ReassignCategory(_ context.Context, from, to st
 
 type CategoryRepository struct{ s *Store }
 
-func (r *CategoryRepository) List(_ context.Context) ([]domain.Category, error) {
+func (r *CategoryRepository) List(_ context.Context, ownerID string) ([]domain.Category, error) {
 	r.s.mu.RLock()
 	defer r.s.mu.RUnlock()
 	out := make([]domain.Category, 0, len(r.s.categories))
 	for _, c := range r.s.categories {
-		out = append(out, cloneCategory(c))
+		if c.OwnerID == "" || c.OwnerID == ownerID {
+			out = append(out, cloneCategory(c))
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].IsCustom() != out[j].IsCustom() {
+			return !out[i].IsCustom()
+		}
 		if out[i].Position != out[j].Position {
 			return out[i].Position < out[j].Position
 		}
@@ -294,15 +358,27 @@ func (r *CategoryRepository) Delete(_ context.Context, id string) error {
 	return nil
 }
 
-func (r *CategoryRepository) ExistAll(_ context.Context, ids []string) (bool, error) {
+func (r *CategoryRepository) ExistAll(_ context.Context, ownerID string, ids []string) (bool, error) {
 	r.s.mu.RLock()
 	defer r.s.mu.RUnlock()
 	for _, id := range ids {
-		if _, ok := r.s.categories[id]; !ok {
+		if c, ok := r.s.categories[id]; !ok || !c.VisibleTo(ownerID) {
 			return false, nil
 		}
 	}
 	return true, nil
+}
+
+func (r *CategoryRepository) CountByOwner(_ context.Context, ownerID string) (int, error) {
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	n := 0
+	for _, c := range r.s.categories {
+		if c.OwnerID == ownerID && ownerID != "" {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // --- płatności -----------------------------------------------------------------

@@ -23,14 +23,22 @@ type Payment struct {
 	Amount           Money         `json:"amount"`
 	Source           PaymentSource `json:"source"`
 	CreatedAt        time.Time     `json:"createdAt"`
+	// Subskrypcja współdzielona: każdy uczestnik ma własny wpis z kwotą
+	// swojego udziału (Amount), a Total to cała płatność. Covered - kwota
+	// właściciela razem z nieprzyjętymi udziałami (widok "pokrywam resztę").
+	Total   Money  `json:"total"`
+	ShareBP int    `json:"shareBp"`
+	Covered Money  `json:"covered"`
+	GroupID string `json:"groupId"`
 }
 
-// NewPayment rejestruje płatność za subskrypcję w dniu jej terminu (Worker).
-func NewPayment(s *Subscription, now time.Time) *Payment {
-	return NewPaymentAt(s, s.NextPaymentDate, s.Price, SourceWorker, now)
+// NewPayment rejestruje płatność za subskrypcję w dniu jej terminu (Worker):
+// po jednym wpisie dla właściciela i każdego zaakceptowanego uczestnika.
+func NewPayment(s *Subscription, now time.Time) []*Payment {
+	return PaymentsFor(s, s.NextPaymentDate, SourceWorker, now)
 }
 
-// NewPaymentAt tworzy wpis historii dla dowolnej daty (uzupełnianie, import).
+// NewPaymentAt tworzy wpis historii jednego użytkownika (import z CSV).
 func NewPaymentAt(s *Subscription, date time.Time, amount Money, source PaymentSource, now time.Time) *Payment {
 	return &Payment{
 		ID:               NewID(),
@@ -41,7 +49,29 @@ func NewPaymentAt(s *Subscription, date time.Time, amount Money, source PaymentS
 		Amount:           amount,
 		Source:           source,
 		CreatedAt:        now,
+		Total:            amount,
+		ShareBP:          FullShare,
+		Covered:          amount,
+		GroupID:          NewID(),
 	}
+}
+
+// PaymentsFor - wpisy historii dla jednego terminu płatności: właściciel
+// i zaakceptowani uczestnicy dostają kwoty swoich udziałów (Wpis + udziały).
+func PaymentsFor(s *Subscription, date time.Time, source PaymentSource, now time.Time) []*Payment {
+	group := NewID()
+	row := func(userID string, share int, amount, covered Money) *Payment {
+		return &Payment{ID: NewID(), UserID: userID, SubscriptionID: s.ID, SubscriptionName: s.Name, Date: DateOnly(date),
+			Amount: amount, Source: source, CreatedAt: now, Total: s.Price, ShareBP: share, Covered: covered, GroupID: group}
+	}
+	out := []*Payment{row(s.UserID, s.OwnerShareBP, s.PriceFor(s.UserID, false), s.PriceFor(s.UserID, true))}
+	for _, m := range s.Members {
+		if m.Status == MemberAccepted {
+			amount := s.PriceFor(m.UserID, false)
+			out = append(out, row(m.UserID, m.ShareBP, amount, amount))
+		}
+	}
+	return out
 }
 
 // ValidatePaymentAmount sprawdza kwotę pojedynczej płatności.
@@ -72,7 +102,12 @@ func (p *Payment) Edit(amount float64, date time.Time, today time.Time) error {
 	if DateOnly(date).After(DateOnly(today)) {
 		return invalid("date", "date_future", "płatność w historii nie może mieć daty z przyszłości")
 	}
+	delta := m.Minor - p.Amount.Minor
 	p.Amount = m
+	p.Covered.Minor += delta
+	if p.ShareBP == FullShare || p.ShareBP == 0 {
+		p.Total, p.Covered = m, m
+	}
 	p.Date = DateOnly(date)
 	return nil
 }

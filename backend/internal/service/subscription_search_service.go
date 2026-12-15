@@ -90,7 +90,7 @@ func (s *SubscriptionSearchService) Search(ctx context.Context, userID string, f
 		if f.Status != "" && sub.Status != f.Status {
 			continue
 		}
-		if f.CategoryID != "" && !sub.HasCategory(f.CategoryID) {
+		if f.CategoryID != "" && !hasCategory(sub.CategoriesFor(userID), f.CategoryID) {
 			continue
 		}
 		if f.Cycle != "" && sub.Cycle != f.Cycle {
@@ -102,7 +102,7 @@ func (s *SubscriptionSearchService) Search(ctx context.Context, userID string, f
 	cost := map[string]int64{}
 	if f.SortBy == SortByCost {
 		for _, sub := range out {
-			m, err := sub.MonthlyCost()
+			m, err := sub.MonthlyCostFor(userID, false)
 			if err != nil {
 				return nil, err
 			}
@@ -130,4 +130,13 @@ func (s *SubscriptionSearchService) Search(ctx context.Context, userID string, f
 		return less(out[i], out[j])
 	})
 	return out, nil
+}
+
+func hasCategory(cats []string, id string) bool {
+	for _, c := range cats {
+		if c == id {
+			return true
+		}
+	}
+	return false
 }

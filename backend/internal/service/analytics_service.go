@@ -24,10 +24,14 @@ type SubscriptionCost struct {
 }
 
 // Occurrence - pojedynczy termin płatności (kalendarz, nadchodzące płatności).
+// Amount to kwota przypadająca na użytkownika (udział w subskrypcji
+// współdzielonej), Categories - jego kategorie.
 type Occurrence struct {
 	Date         time.Time
 	Subscription *domain.Subscription
+	Amount       domain.Money
 	Converted    domain.Money
+	Categories   []string
 }
 
 // CostSummary - wynik UC "Analizuj wydatki (statystyki i wykresy)".
@@ -42,6 +46,19 @@ type CostSummary struct {
 	Budget              domain.Money       // 0 = brak budżetu
 	Upcoming            []Occurrence       // najbliższe 30 dni
 	Next30Days          domain.Money
+	// Subskrypcje współdzielone: miesięczny koszt udziałów jeszcze
+	// nieprzyjętych lub odrzuconych w subskrypcjach użytkownika (przełącznik
+	// "pokrywam resztę") i liczba zaproszeń czekających na jego odpowiedź.
+	OpenShares         domain.Money
+	PendingInvitations int
+	CoverOpen          bool
+}
+
+// AnalyticsOptions - sposób liczenia kosztów subskrypcji współdzielonych.
+type AnalyticsOptions struct {
+	// CoverOpen - właściciel liczy jako swoje udziały, których uczestnicy
+	// jeszcze nie zaakceptowali albo odrzucili.
+	CoverOpen bool
 }
 
 // AnalyticsService - UC z diagramu "Analiza wydatków" (WF-03).
@@ -58,8 +75,8 @@ func NewAnalyticsService(subs repository.SubscriptionRepository, users repositor
 	return &AnalyticsService{subs: subs, users: users, categories: categories, converter: converter, clock: clock}
 }
 
-func (s *AnalyticsService) categoryNames(ctx context.Context, lang string) (map[string]string, error) {
-	cats, err := s.categories.List(ctx)
+func (s *AnalyticsService) categoryNames(ctx context.Context, userID, lang string) (map[string]string, error) {
+	cats, err := s.categories.List(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -73,8 +90,9 @@ func (s *AnalyticsService) categoryNames(ctx context.Context, lang string) (map[
 // Summary - UC "Wylicz koszty miesięczne i roczne" + "Grupuj wydatki
 // według kategorii" + "Przelicz kwoty na walutę użytkownika". Subskrypcja
 // w kilku kategoriach dzieli koszt po równo, żeby suma po kategoriach
-// równała się sumie całkowitej.
-func (s *AnalyticsService) Summary(ctx context.Context, userID string) (*CostSummary, error) {
+// równała się sumie całkowitej. Subskrypcja współdzielona liczy się
+// w wysokości udziału użytkownika.
+func (s *AnalyticsService) Summary(ctx context.Context, userID string, opt AnalyticsOptions) (*CostSummary, error) {
 	u, err := s.users.GetByID(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -83,7 +101,7 @@ func (s *AnalyticsService) Summary(ctx context.Context, userID string) (*CostSum
 	if err != nil {
 		return nil, err
 	}
-	names, err := s.categoryNames(ctx, u.Language)
+	names, err := s.categoryNames(ctx, userID, u.Language)
 	if err != nil {
 		return nil, err
 	}
@@ -94,19 +112,40 @@ func (s *AnalyticsService) Summary(ctx context.Context, userID string) (*CostSum
 		YearlyTotal:  domain.Money{Currency: base},
 		Budget:       domain.Money{Minor: u.BudgetMinor, Currency: base},
 		Next30Days:   domain.Money{Currency: base},
+		OpenShares:   domain.Money{Currency: base},
+		CoverOpen:    opt.CoverOpen,
 	}
 	perCat := map[string]int64{}
+	var counted []*domain.Subscription
 	for _, sub := range subs {
+		if m := sub.Member(userID); m != nil && sub.UserID != userID && m.Status == domain.MemberPending {
+			res.PendingInvitations++
+		}
+		if !sub.CountsFor(userID) {
+			continue
+		}
+		counted = append(counted, sub)
 		if !sub.IsActive() {
 			res.PausedSubscriptions++
 			continue
 		}
 		res.ActiveSubscriptions++
-		monthly, err := sub.MonthlyCost()
+		if sub.UserID == userID && sub.OpenShareBP() > 0 {
+			full, err := sub.MonthlyCost()
+			if err != nil {
+				return nil, err
+			}
+			open, err := s.converter.Convert(ctx, full.MulRatio(int64(sub.OpenShareBP()), domain.FullShare), base)
+			if err != nil {
+				return nil, err
+			}
+			res.OpenShares.Minor += open.Minor
+		}
+		monthly, err := sub.MonthlyCostFor(userID, opt.CoverOpen)
 		if err != nil {
 			return nil, err
 		}
-		yearly, err := sub.YearlyCost()
+		yearly, err := sub.YearlyCostFor(userID, opt.CoverOpen)
 		if err != nil {
 			return nil, err
 		}
@@ -119,7 +158,7 @@ func (s *AnalyticsService) Summary(ctx context.Context, userID string) (*CostSum
 		res.MonthlyTotal.Minor += monthly.Minor
 		res.YearlyTotal.Minor += yearly.Minor
 		res.TopSubscriptions = append(res.TopSubscriptions, SubscriptionCost{SubscriptionID: sub.ID, Name: sub.Name, Monthly: monthly})
-		splitByCategory(perCat, sub.CategoryIDs, monthly.Minor)
+		splitByCategory(perCat, sub.CategoriesFor(userID), monthly.Minor)
 	}
 	res.ByCategory = categoryCosts(perCat, names, base)
 	sort.SliceStable(res.TopSubscriptions, func(i, j int) bool {
@@ -129,7 +168,7 @@ func (s *AnalyticsService) Summary(ctx context.Context, userID string) (*CostSum
 		res.TopSubscriptions = res.TopSubscriptions[:5]
 	}
 	today := domain.DateOnly(s.clock.Now())
-	if res.Upcoming, err = s.occurrences(ctx, subs, base, today, today.AddDate(0, 0, 30)); err != nil {
+	if res.Upcoming, err = s.occurrences(ctx, userID, opt, counted, base, today, today.AddDate(0, 0, 30)); err != nil {
 		return nil, err
 	}
 	for _, o := range res.Upcoming {
@@ -140,7 +179,7 @@ func (s *AnalyticsService) Summary(ctx context.Context, userID string) (*CostSum
 
 // Upcoming - terminy płatności aktywnych subskrypcji w przedziale [from, to]
 // (kalendarz płatności). Przedział może mieć najwyżej 3 miesiące.
-func (s *AnalyticsService) Upcoming(ctx context.Context, userID string, from, to time.Time) ([]Occurrence, domain.Currency, error) {
+func (s *AnalyticsService) Upcoming(ctx context.Context, userID string, opt AnalyticsOptions, from, to time.Time) ([]Occurrence, domain.Currency, error) {
 	from, to = domain.DateOnly(from), domain.DateOnly(to)
 	if to.Before(from) || to.After(from.AddDate(0, 3, 0)) {
 		return nil, "", domain.NewValidationError("to", "range_invalid", "przedział może mieć najwyżej 3 miesiące", map[string]any{"months": 3})
@@ -157,27 +196,29 @@ func (s *AnalyticsService) Upcoming(ctx context.Context, userID string, from, to
 	if from.Before(today) {
 		from = today // przeszłość pokazuje historia płatności
 	}
-	out, err := s.occurrences(ctx, subs, u.BaseCurrency, from, to)
+	out, err := s.occurrences(ctx, userID, opt, subs, u.BaseCurrency, from, to)
 	return out, u.BaseCurrency, err
 }
 
-func (s *AnalyticsService) occurrences(ctx context.Context, subs []*domain.Subscription, base domain.Currency, from, to time.Time) ([]Occurrence, error) {
+func (s *AnalyticsService) occurrences(ctx context.Context, userID string, opt AnalyticsOptions, subs []*domain.Subscription,
+	base domain.Currency, from, to time.Time) ([]Occurrence, error) {
 	var out []Occurrence
 	for _, sub := range subs {
-		if !sub.IsActive() {
+		if !sub.IsActive() || !sub.CountsFor(userID) {
 			continue
 		}
 		st, err := domain.StrategyFor(sub.Cycle)
 		if err != nil {
 			return nil, err
 		}
-		conv, err := s.converter.Convert(ctx, sub.Price, base)
+		amount := sub.PriceFor(userID, opt.CoverOpen)
+		conv, err := s.converter.Convert(ctx, amount, base)
 		if err != nil {
 			return nil, err
 		}
 		for d := sub.NextPaymentDate; !d.After(to); d = st.Next(d) {
 			if !d.Before(from) {
-				out = append(out, Occurrence{Date: d, Subscription: sub, Converted: conv})
+				out = append(out, Occurrence{Date: d, Subscription: sub, Amount: amount, Converted: conv, Categories: sub.CategoriesFor(userID)})
 			}
 		}
 	}

@@ -50,8 +50,10 @@ func monthStart(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
-// Report liczy raport dla miesięcy od from do to (włącznie).
-func (s *ReportService) Report(ctx context.Context, userID string, from, to time.Time) (*PeriodReport, error) {
+// Report liczy raport dla miesięcy od from do to (włącznie). Płatności
+// subskrypcji współdzielonych liczą się w wysokości udziału użytkownika
+// (z opt.CoverOpen właściciel dolicza nieprzyjęte udziały).
+func (s *ReportService) Report(ctx context.Context, userID string, opt AnalyticsOptions, from, to time.Time) (*PeriodReport, error) {
 	from, to = monthStart(from), monthStart(to)
 	if to.Before(from) {
 		return nil, domain.NewValidationError("to", "range_reversed", "koniec okresu jest przed początkiem", nil)
@@ -74,7 +76,7 @@ func (s *ReportService) Report(ctx context.Context, userID string, from, to time
 	}
 	subCats := map[string][]string{}
 	for _, sub := range subs {
-		subCats[sub.ID] = sub.CategoryIDs
+		subCats[sub.ID] = sub.CategoriesFor(userID)
 	}
 	perMonth := make([]int64, n)
 	perCat := map[string]int64{}
@@ -105,13 +107,17 @@ func (s *ReportService) Report(ctx context.Context, userID string, from, to time
 		return nil, err
 	}
 	for _, p := range payments {
-		if err := add(p.Date, p.Amount, subCats[p.SubscriptionID], p.SubscriptionID, p.SubscriptionName); err != nil {
+		amount := p.Amount
+		if opt.CoverOpen && p.Covered.Minor > 0 {
+			amount = p.Covered
+		}
+		if err := add(p.Date, amount, subCats[p.SubscriptionID], p.SubscriptionID, p.SubscriptionName); err != nil {
 			return nil, err
 		}
 	}
 	// 2) prognoza - kolejne terminy aktywnych subskrypcji (od dziś do końca okresu)
 	for _, sub := range subs {
-		if !sub.IsActive() {
+		if !sub.IsActive() || !sub.CountsFor(userID) {
 			continue
 		}
 		st, err := domain.StrategyFor(sub.Cycle)
@@ -122,14 +128,14 @@ func (s *ReportService) Report(ctx context.Context, userID string, from, to time
 			if d.Before(today) {
 				continue // zaległe terminy rozliczy Worker - nie liczymy ich podwójnie
 			}
-			if err := add(d, sub.Price, sub.CategoryIDs, sub.ID, sub.Name); err != nil {
+			if err := add(d, sub.PriceFor(userID, opt.CoverOpen), sub.CategoriesFor(userID), sub.ID, sub.Name); err != nil {
 				return nil, err
 			}
 		}
 	}
 
 	names := map[string]string{}
-	cats, err := s.categories.List(ctx)
+	cats, err := s.categories.List(ctx, userID)
 	if err != nil {
 		return nil, err
 	}

@@ -50,8 +50,9 @@ func (r subscriptionRequest) toInput() (service.SubscriptionInput, error) {
 	if err != nil {
 		return service.SubscriptionInput{}, err
 	}
-	return service.SubscriptionInput{Name: r.Name, Amount: r.Amount, Currency: r.Currency, Cycle: r.Cycle,
-		NextPaymentDate: d, CategoryIDs: r.CategoryIDs, Notes: r.Notes, URL: r.URL, RecordPastPayments: r.RecordPastPayments}, nil
+	in := service.SubscriptionInput{Name: r.Name, Amount: r.Amount, Currency: r.Currency, Cycle: r.Cycle,
+		NextPaymentDate: d, CategoryIDs: r.CategoryIDs, Notes: r.Notes, URL: r.URL, RecordPastPayments: r.RecordPastPayments}
+	return in, nil
 }
 
 type paymentUpdateRequest struct {
@@ -131,24 +132,61 @@ type subscriptionDTO struct {
 	MonthlyCost     moneyDTO `json:"monthlyCost"`
 	Cycle           string   `json:"cycle"`
 	NextPaymentDate string   `json:"nextPaymentDate"`
-	CategoryIDs     []string `json:"categoryIds"`
+	CategoryIDs     []string `json:"categoryIds"` // kategorie oglądającego
 	Status          string   `json:"status"`
 	Notes           string   `json:"notes"`
 	URL             string   `json:"url"`
 	CreatedAt       string   `json:"createdAt"`
+	TypeID          string   `json:"typeId"`
+	TypeName        string   `json:"typeName"`
+	// widok oglądającego: rola, uprawnienia i jego udział w kosztach
+	Role          string      `json:"role"`
+	CanEdit       bool        `json:"canEdit"`
+	MyShare       float64     `json:"myShare"` // procent
+	MyPrice       moneyDTO    `json:"myPrice"`
+	MyMonthlyCost moneyDTO    `json:"myMonthlyCost"`
+	MyStatus      string      `json:"myStatus,omitempty"` // status zaproszenia uczestnika
+	Shared        bool        `json:"shared"`
+	OwnerEmail    string      `json:"ownerEmail"`
+	OwnerShare    float64     `json:"ownerShare"`
+	Members       []memberDTO `json:"members"`
 }
 
-func toSubscriptionDTO(s *domain.Subscription) subscriptionDTO {
+type memberDTO struct {
+	Email       string     `json:"email"`
+	Share       float64    `json:"share"`
+	Status      string     `json:"status"`
+	CanEdit     bool       `json:"canEdit"`
+	InvitedAt   time.Time  `json:"invitedAt"`
+	RespondedAt *time.Time `json:"respondedAt,omitempty"`
+}
+
+func toSubscriptionDTO(s *domain.Subscription, viewer string) subscriptionDTO {
 	monthly, _ := s.MonthlyCost()
-	cats := s.CategoryIDs
+	mine, _ := s.MonthlyCostFor(viewer, false)
+	cats := s.CategoriesFor(viewer)
 	if cats == nil {
 		cats = []string{}
 	}
-	return subscriptionDTO{
+	d := subscriptionDTO{
 		ID: s.ID, Name: s.Name, Price: toMoneyDTO(s.Price), MonthlyCost: toMoneyDTO(monthly),
 		Cycle: string(s.Cycle), NextPaymentDate: s.NextPaymentDate.Format(dateLayout),
 		CategoryIDs: cats, Status: string(s.Status), Notes: s.Notes, URL: s.URL, CreatedAt: s.CreatedAt.Format(dateLayout),
+		TypeID: s.TypeID, TypeName: s.TypeName, Role: string(s.RoleOf(viewer)), CanEdit: s.CanEdit(viewer),
+		MyMonthlyCost: toMoneyDTO(mine), Shared: s.IsShared(), OwnerEmail: s.OwnerEmail,
+		OwnerShare: float64(s.OwnerShareBP) / 100, Members: []memberDTO{},
 	}
+	share := s.OwnerShareBP
+	if m := s.Member(viewer); m != nil && s.UserID != viewer {
+		share, d.MyStatus = m.ShareBP, string(m.Status)
+	}
+	d.MyShare = float64(share) / 100
+	d.MyPrice = toMoneyDTO(s.Price.MulRatio(int64(share), domain.FullShare))
+	for _, m := range s.Members {
+		d.Members = append(d.Members, memberDTO{Email: m.Email, Share: float64(m.ShareBP) / 100, Status: string(m.Status),
+			CanEdit: m.CanEdit, InvitedAt: m.InvitedAt, RespondedAt: m.RespondedAt})
+	}
+	return d
 }
 
 type saveResultDTO struct {
@@ -179,6 +217,7 @@ type categoryDTO struct {
 	Color         string            `json:"color"`
 	Position      int               `json:"position"`
 	Protected     bool              `json:"protected"`
+	Custom        bool              `json:"custom"` // własna kategoria użytkownika
 	Subscriptions *int              `json:"subscriptions,omitempty"`
 }
 
@@ -187,7 +226,8 @@ func toCategoryDTO(c domain.Category) categoryDTO {
 	if tr == nil {
 		tr = map[string]string{}
 	}
-	return categoryDTO{ID: c.ID, Name: c.Name, Translations: tr, Color: c.Color, Position: c.Position, Protected: c.IsProtected()}
+	return categoryDTO{ID: c.ID, Name: c.Name, Translations: tr, Color: c.Color, Position: c.Position, Protected: c.IsProtected(),
+		Custom: c.IsCustom()}
 }
 
 type currencyDTO struct {
@@ -221,13 +261,14 @@ type occurrenceDTO struct {
 	Amount         moneyDTO `json:"amount"`
 	Converted      moneyDTO `json:"converted"`
 	CategoryIDs    []string `json:"categoryIds"`
+	Shared         bool     `json:"shared"`
 }
 
 func toOccurrenceDTOs(list []service.Occurrence) []occurrenceDTO {
 	out := make([]occurrenceDTO, 0, len(list))
 	for _, o := range list {
 		out = append(out, occurrenceDTO{Date: o.Date.Format(dateLayout), SubscriptionID: o.Subscription.ID, Name: o.Subscription.Name,
-			Amount: toMoneyDTO(o.Subscription.Price), Converted: toMoneyDTO(o.Converted), CategoryIDs: o.Subscription.CategoryIDs})
+			Amount: toMoneyDTO(o.Amount), Converted: toMoneyDTO(o.Converted), CategoryIDs: o.Categories, Shared: o.Subscription.IsShared()})
 	}
 	return out
 }
@@ -259,6 +300,9 @@ type summaryDTO struct {
 	Budget              moneyDTO              `json:"budget"`
 	Upcoming            []occurrenceDTO       `json:"upcoming"`
 	Next30Days          moneyDTO              `json:"next30Days"`
+	OpenShares          moneyDTO              `json:"openShares"`
+	PendingInvitations  int                   `json:"pendingInvitations"`
+	CoverOpen           bool                  `json:"coverOpen"`
 }
 
 func toSummaryDTO(s *service.CostSummary) summaryDTO {
@@ -266,7 +310,8 @@ func toSummaryDTO(s *service.CostSummary) summaryDTO {
 		YearlyTotal: toMoneyDTO(s.YearlyTotal), ActiveSubscriptions: s.ActiveSubscriptions,
 		PausedSubscriptions: s.PausedSubscriptions, ByCategory: toCategoryCostDTOs(s.ByCategory),
 		TopSubscriptions: toSubscriptionCostDTOs(s.TopSubscriptions), Budget: toMoneyDTO(s.Budget),
-		Upcoming: toOccurrenceDTOs(s.Upcoming), Next30Days: toMoneyDTO(s.Next30Days)}
+		Upcoming: toOccurrenceDTOs(s.Upcoming), Next30Days: toMoneyDTO(s.Next30Days),
+		OpenShares: toMoneyDTO(s.OpenShares), PendingInvitations: s.PendingInvitations, CoverOpen: s.CoverOpen}
 }
 
 type monthTotalDTO struct {
@@ -303,12 +348,19 @@ type paymentDTO struct {
 	Amount           moneyDTO `json:"amount"`
 	Converted        moneyDTO `json:"converted"`
 	Source           string   `json:"source"`
+	Total            moneyDTO `json:"total"` // cała płatność (subskrypcja współdzielona)
+	Share            float64  `json:"share"` // procent użytkownika
 }
 
 func toPaymentDTO(e service.PaymentEntry) paymentDTO {
 	p := e.Payment
+	share := p.ShareBP
+	if share == 0 {
+		share = domain.FullShare
+	}
 	return paymentDTO{ID: p.ID, SubscriptionID: p.SubscriptionID, SubscriptionName: p.SubscriptionName,
-		Date: p.Date.Format(dateLayout), Amount: toMoneyDTO(p.Amount), Converted: toMoneyDTO(e.Converted), Source: string(p.Source)}
+		Date: p.Date.Format(dateLayout), Amount: toMoneyDTO(p.Amount), Converted: toMoneyDTO(e.Converted), Source: string(p.Source),
+		Total: toMoneyDTO(p.Total), Share: float64(share) / 100}
 }
 
 type notificationDTO struct {

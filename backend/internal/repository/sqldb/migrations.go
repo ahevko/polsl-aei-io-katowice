@@ -37,8 +37,17 @@ var sqliteMigrations = []string{
 		name         TEXT NOT NULL,
 		translations TEXT NOT NULL DEFAULT '{}',
 		color        TEXT NOT NULL DEFAULT '',
-		position     INTEGER NOT NULL DEFAULT 0
+		position     INTEGER NOT NULL DEFAULT 0,
+		owner_id     TEXT REFERENCES users(id) ON DELETE CASCADE
 	);
+	CREATE INDEX idx_categories_owner ON categories(owner_id);
+	CREATE TABLE plan_types (
+		id         TEXT PRIMARY KEY,
+		user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		name       TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	);
+	CREATE INDEX idx_plan_types_user ON plan_types(user_id);
 	CREATE TABLE subscriptions (
 		id                TEXT PRIMARY KEY,
 		user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -50,16 +59,31 @@ var sqliteMigrations = []string{
 		status            TEXT NOT NULL,
 		notes             TEXT NOT NULL DEFAULT '',
 		url               TEXT NOT NULL DEFAULT '',
-		created_at        TEXT NOT NULL
+		created_at        TEXT NOT NULL,
+		type_id           TEXT REFERENCES plan_types(id) ON DELETE SET NULL,
+		owner_share_bp    INTEGER NOT NULL DEFAULT 10000
 	);
 	CREATE INDEX idx_subscriptions_user ON subscriptions(user_id);
 	CREATE INDEX idx_subscriptions_due ON subscriptions(status, next_payment_date);
+	CREATE TABLE subscription_members (
+		subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+		user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		share_bp        INTEGER NOT NULL CHECK (share_bp > 0 AND share_bp < 10000),
+		status          TEXT NOT NULL,
+		can_edit        INTEGER NOT NULL DEFAULT 0,
+		invited_at      TEXT NOT NULL,
+		responded_at    TEXT,
+		PRIMARY KEY (subscription_id, user_id)
+	);
+	CREATE INDEX idx_subscription_members_user ON subscription_members(user_id);
 	CREATE TABLE subscription_categories (
 		subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
-		category_id     TEXT NOT NULL REFERENCES categories(id),
+		user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		category_id     TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
 		position        INTEGER NOT NULL,
-		PRIMARY KEY (subscription_id, category_id)
+		PRIMARY KEY (subscription_id, user_id, category_id)
 	);
+	CREATE INDEX idx_subscription_categories_category ON subscription_categories(category_id);
 	CREATE TABLE payments (
 		id                TEXT PRIMARY KEY,
 		user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -69,6 +93,10 @@ var sqliteMigrations = []string{
 		amount_minor      INTEGER NOT NULL,
 		currency          TEXT NOT NULL,
 		source            TEXT NOT NULL DEFAULT 'AUTO',
+		total_minor       INTEGER NOT NULL DEFAULT 0,
+		share_bp          INTEGER NOT NULL DEFAULT 10000,
+		covered_minor     INTEGER NOT NULL DEFAULT 0,
+		group_id          TEXT NOT NULL DEFAULT '',
 		created_at        TEXT NOT NULL
 	);
 	CREATE INDEX idx_payments_user ON payments(user_id, date);
@@ -114,7 +142,34 @@ var sqliteMigrations = []string{
 		message TEXT NOT NULL,
 		actor   TEXT NOT NULL DEFAULT ''
 	);
-	CREATE INDEX idx_events_at ON events(at)`,
+	CREATE INDEX idx_events_at ON events(at);
+	CREATE TABLE catalog_entries (
+		id          TEXT PRIMARY KEY,
+		name        TEXT NOT NULL,
+		website     TEXT NOT NULL DEFAULT '',
+		category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+		color       TEXT NOT NULL DEFAULT '',
+		active      INTEGER NOT NULL DEFAULT 1,
+		updated_at  TEXT NOT NULL
+	);
+	CREATE TABLE catalog_plans (
+		entry_id     TEXT NOT NULL REFERENCES catalog_entries(id) ON DELETE CASCADE,
+		id           TEXT NOT NULL,
+		name         TEXT NOT NULL,
+		cycle        TEXT NOT NULL,
+		external_ref TEXT NOT NULL DEFAULT '',
+		position     INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (entry_id, id)
+	);
+	CREATE TABLE catalog_prices (
+		entry_id     TEXT NOT NULL,
+		plan_id      TEXT NOT NULL,
+		currency     TEXT NOT NULL,
+		amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+		updated_at   TEXT NOT NULL,
+		PRIMARY KEY (entry_id, plan_id, currency),
+		FOREIGN KEY (entry_id, plan_id) REFERENCES catalog_plans(entry_id, id) ON DELETE CASCADE
+	)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

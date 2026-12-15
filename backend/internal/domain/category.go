@@ -18,12 +18,17 @@ var (
 	colorPattern      = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 )
 
-// Category - kategoria wydatku (WF-04). Kategorie są słownikiem
+// MaxUserCategories - ile własnych kategorii może utworzyć użytkownik.
+const MaxUserCategories = 30
+
+// Category - kategoria wydatku (WF-04). Kategorie domyślne są słownikiem
 // systemowym zarządzanym przez administratora (UC "Zarządzaj kategoriami
-// domyślnymi"). Name to nazwa w języku domyślnym (polskim), Translations
-// - nazwy w pozostałych językach.
+// domyślnymi", OwnerID = ""), a każdy użytkownik może dodać własne
+// (OwnerID = jego identyfikator) - widzi je tylko on. Name to nazwa w języku
+// domyślnym (polskim), Translations - nazwy w pozostałych językach.
 type Category struct {
 	ID           string            `json:"id"`
+	OwnerID      string            `json:"ownerId,omitempty"`
 	Name         string            `json:"name"`
 	Translations map[string]string `json:"translations"`
 	Color        string            `json:"color"`
@@ -37,6 +42,15 @@ func (c Category) NameIn(lang string) string {
 	}
 	return c.Name
 }
+
+// IsCustom - kategoria własna użytkownika (nie systemowa).
+func (c Category) IsCustom() bool { return c.OwnerID != "" }
+
+// VisibleTo - kategorię systemową widzą wszyscy, własną tylko jej autor.
+func (c Category) VisibleTo(userID string) bool { return c.OwnerID == "" || c.OwnerID == userID }
+
+// NewUserCategoryID - identyfikator kategorii własnej (litera "u" + losowe znaki).
+func NewUserCategoryID() string { return "u" + NewID() }
 
 // IsProtected - kategorii "Inne" nie można usunąć.
 func (c Category) IsProtected() bool { return c.ID == CategoryOther }

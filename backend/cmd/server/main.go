@@ -66,8 +66,9 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	authSvc := service.NewAuthService(repos.Users, hasher, sessions, events, clock)
 	accounts := service.NewAccountService(repos, hasher, sessions, security.NewResetCodeStore(service.ResetCodeTTL), mailer, currencies, events, clock)
 	categories := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
-	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, currencies, clock)
 	notifications := service.NewNotificationService(repos.Subscriptions, repos.Users, repos.Notifications, mailer, events, clock)
+	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, repos.Users, currencies,
+		notifications, clock)
 	worker := service.NewBillingWorker(repos, notifications, currencies, sessions, events, clock, logger)
 
 	if err := currencies.EnsureDefaults(ctx); err != nil {
@@ -123,7 +124,8 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 // seedDemo tworzy konto demonstracyjne z kilkoma subskrypcjami. Tworzone domyślnie
 // (wyłączenie: -seed-demo=false).
 func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService, subs *service.SubscriptionService) {
-	u, err := auth.Register(ctx, "demo@example.com", "Subskrypcje2026", "pl", service.ClientInfo{IP: "seed"})
+	const password = "Subskrypcje2026"
+	u, err := auth.Register(ctx, "demo@example.com", password, "pl", service.ClientInfo{IP: "seed"})
 	if errors.Is(err, domain.ErrConflict) {
 		return // konto już istnieje
 	}
@@ -133,8 +135,8 @@ func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService
 	}
 	today := domain.DateOnly(time.Now())
 	samples := []service.SubscriptionInput{
-		{Name: "Netflix", Amount: 49, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -5, 3), CategoryIDs: []string{"streaming"}, RecordPastPayments: true, URL: "netflix.com"},
-		{Name: "Spotify Premium", Amount: 23.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -8, 10), CategoryIDs: []string{"music"}, RecordPastPayments: true},
+		{Name: "Netflix", Amount: 67, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -5, 3), CategoryIDs: []string{"streaming"}, RecordPastPayments: true, URL: "netflix.com"},
+		{Name: "Spotify Premium", Amount: 23.99, Currency: "PLN", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -8, 10), CategoryIDs: []string{"music"}, RecordPastPayments: true, URL: "spotify.com"},
 		{Name: "JetBrains All Products", Amount: 289, Currency: "EUR", Cycle: "YEARLY", NextPaymentDate: today.AddDate(0, 4, 0), CategoryIDs: []string{"software", "education"}},
 		{Name: "iCloud+ 200 GB", Amount: 2.99, Currency: "USD", Cycle: "MONTHLY", NextPaymentDate: today.AddDate(0, -3, 1), CategoryIDs: []string{"cloud"}, RecordPastPayments: true},
 		{Name: "Duolingo Super", Amount: 5.5, Currency: "EUR", Cycle: "WEEKLY", NextPaymentDate: today.AddDate(0, 0, 5), CategoryIDs: []string{"education"}},
@@ -145,5 +147,5 @@ func seedDemo(ctx context.Context, logger *log.Logger, auth *service.AuthService
 			logger.Printf("seed %s: %v", in.Name, err)
 		}
 	}
-	logger.Println("Utworzono konto demo: demo@example.com / Subskrypcje2026")
+	logger.Println("Utworzono konto demo: demo@example.com / " + password)
 }

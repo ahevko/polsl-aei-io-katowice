@@ -126,7 +126,7 @@ func Run(t *testing.T, newRepos func(t *testing.T) repository.Repositories) {
 	t.Run("categories", func(t *testing.T) {
 		r := newRepos(t)
 		seed(t, ctx, r)
-		cats, _ := r.Categories.List(ctx)
+		cats, _ := r.Categories.List(ctx, "")
 		if len(cats) != len(domain.DefaultCategories()) || cats[0].ID != "streaming" || cats[len(cats)-1].ID != "other" {
 			t.Fatalf("kolejność kategorii: %v", cats)
 		}
@@ -135,10 +135,10 @@ func Run(t *testing.T, newRepos func(t *testing.T) repository.Repositories) {
 		if c.NameIn("en") != "Music" || c.Color == "" {
 			t.Fatalf("tłumaczenia: %+v", c)
 		}
-		if ok, _ := r.Categories.ExistAll(ctx, []string{"music", "music", "cloud"}); !ok {
+		if ok, _ := r.Categories.ExistAll(ctx, "", []string{"music", "music", "cloud"}); !ok {
 			t.Fatal("ExistAll z duplikatem")
 		}
-		if ok, _ := r.Categories.ExistAll(ctx, []string{"music", "nope"}); ok {
+		if ok, _ := r.Categories.ExistAll(ctx, "", []string{"music", "nope"}); ok {
 			t.Fatal("ExistAll z nieznaną kategorią")
 		}
 		c.Name, c.Translations = "Muzyka i podcasty", map[string]string{"en": "Music & podcasts"}
@@ -159,7 +159,7 @@ func Run(t *testing.T, newRepos func(t *testing.T) repository.Repositories) {
 		for _, d := range []string{"2026-10-15", "2026-11-15"} {
 			must(t, r.Payments.Add(ctx, domain.NewPaymentAt(s, day(d), s.Price, domain.SourceBackfill, now)))
 		}
-		must(t, r.Payments.Add(ctx, domain.NewPayment(s, now)))
+		must(t, r.Payments.Add(ctx, domain.NewPayment(s, now)[0]))
 		all, _ := r.Payments.ListByUser(ctx, u.ID, repository.PaymentQuery{})
 		if len(all) != 3 || !all[0].Date.Equal(day("2026-12-15")) || all[2].Source != domain.SourceBackfill {
 			t.Fatalf("lista płatności: %v", all)
@@ -192,7 +192,7 @@ func Run(t *testing.T, newRepos func(t *testing.T) repository.Repositories) {
 		r := newRepos(t)
 		u, s := seed(t, ctx, r)
 		pd := day("2026-12-15")
-		key := domain.NotificationKey(s.ID, pd, 3, domain.ChannelPush)
+		key := domain.NotificationKey(s.ID, u.ID, pd, 3, domain.ChannelPush)
 		n := &domain.Notification{ID: domain.NewID(), UserID: u.ID, SubscriptionID: s.ID, Kind: domain.KindReminder, Channel: domain.ChannelPush,
 			PaymentDate: &pd, DaysBefore: 3, Title: "Netflix", Body: "za 3 dni", SentAt: now, DedupeKey: key}
 		must(t, r.Notifications.Add(ctx, n))
@@ -298,10 +298,13 @@ func Run(t *testing.T, newRepos func(t *testing.T) repository.Repositories) {
 		}
 	})
 
+	runSharing(t, ctx, newRepos)
+	runCatalog(t, ctx, newRepos)
+
 	t.Run("delete_user_cascade", func(t *testing.T) {
 		r := newRepos(t)
 		u, s := seed(t, ctx, r)
-		must(t, r.Payments.Add(ctx, domain.NewPayment(s, now)))
+		must(t, r.Payments.Add(ctx, domain.NewPayment(s, now)[0]))
 		must(t, r.Notifications.DeleteByUser(ctx, u.ID))
 		must(t, r.Payments.DeleteByUser(ctx, u.ID))
 		must(t, r.Subscriptions.DeleteByUser(ctx, u.ID))

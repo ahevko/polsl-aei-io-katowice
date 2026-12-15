@@ -35,7 +35,7 @@ func (h *SubscriptionHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]subscriptionDTO, 0, len(subs))
 	for _, s := range subs {
-		out = append(out, toSubscriptionDTO(s))
+		out = append(out, toSubscriptionDTO(s, currentUser(r).ID))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -46,7 +46,7 @@ func (h *SubscriptionHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toSubscriptionDTO(s))
+	writeJSON(w, http.StatusOK, toSubscriptionDTO(s, currentUser(r).ID))
 }
 
 func (h *SubscriptionHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +59,7 @@ func (h *SubscriptionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, saveResultDTO{Subscription: toSubscriptionDTO(res.Subscription), Backfilled: res.Backfilled})
+	writeJSON(w, http.StatusCreated, saveResultDTO{Subscription: toSubscriptionDTO(res.Subscription, currentUser(r).ID), Backfilled: res.Backfilled})
 }
 
 // Preview - podgląd: ile płatności z przeszłości trafi do historii.
@@ -86,7 +86,7 @@ func (h *SubscriptionHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, saveResultDTO{Subscription: toSubscriptionDTO(res.Subscription), Backfilled: res.Backfilled})
+	writeJSON(w, http.StatusOK, saveResultDTO{Subscription: toSubscriptionDTO(res.Subscription, currentUser(r).ID), Backfilled: res.Backfilled})
 }
 
 func (h *SubscriptionHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +103,7 @@ func (h *SubscriptionHandler) Pause(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toSubscriptionDTO(s))
+	writeJSON(w, http.StatusOK, toSubscriptionDTO(s, currentUser(r).ID))
 }
 
 func (h *SubscriptionHandler) Resume(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +122,7 @@ func (h *SubscriptionHandler) Resume(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toSubscriptionDTO(s))
+	writeJSON(w, http.StatusOK, toSubscriptionDTO(s, currentUser(r).ID))
 }
 
 func readSubscriptionInput(w http.ResponseWriter, r *http.Request) (service.SubscriptionInput, bool) {
@@ -148,7 +148,7 @@ type DictionaryHandler struct {
 }
 
 func (h *DictionaryHandler) Categories(w http.ResponseWriter, r *http.Request) {
-	cs, err := h.categories.List(r.Context())
+	cs, err := h.categories.List(r.Context(), currentUser(r).ID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -182,7 +182,7 @@ type AnalyticsHandler struct {
 }
 
 func (h *AnalyticsHandler) Summary(w http.ResponseWriter, r *http.Request) {
-	s, err := h.analytics.Summary(r.Context(), currentUser(r).ID)
+	s, err := h.analytics.Summary(r.Context(), currentUser(r).ID, service.AnalyticsOptions{})
 	if err != nil {
 		writeError(w, err)
 		return
@@ -215,7 +215,7 @@ func (h *AnalyticsHandler) Report(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	rep, err := h.reports.Report(r.Context(), currentUser(r).ID, from, to)
+	rep, err := h.reports.Report(r.Context(), currentUser(r).ID, service.AnalyticsOptions{}, from, to)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -235,7 +235,7 @@ func (h *AnalyticsHandler) Calendar(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	list, base, err := h.analytics.Upcoming(r.Context(), currentUser(r).ID, from, to)
+	list, base, err := h.analytics.Upcoming(r.Context(), currentUser(r).ID, service.AnalyticsOptions{}, from, to)
 	if err != nil {
 		writeError(w, err)
 		return
