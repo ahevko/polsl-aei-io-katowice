@@ -64,6 +64,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	converter := service.NewCurrencyConverter(rates)
 	sessions := service.NewSessionService(repos.Sessions, clock)
 	authSvc := service.NewAuthService(repos.Users, hasher, sessions, events, clock)
+	accounts := service.NewAccountService(repos, hasher, sessions, security.NewResetCodeStore(service.ResetCodeTTL), mailer, currencies, events, clock)
 	categories := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
 	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, currencies, clock)
 	notifications := service.NewNotificationService(repos.Subscriptions, repos.Users, repos.Notifications, mailer, events, clock)
@@ -86,7 +87,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		staticPath = ""
 	}
 	handler := api.NewRouter(api.Dependencies{
-		Auth: authSvc, Subscriptions: subs,
+		Auth: authSvc, Accounts: accounts, Sessions: sessions, Subscriptions: subs,
 		Search: service.NewSubscriptionSearchService(repos.Subscriptions, converter), Categories: categories,
 		Currencies: currencies, Analytics: service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, converter, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, converter, clock),

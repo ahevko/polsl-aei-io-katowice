@@ -39,6 +39,7 @@ type fixture struct {
 	events   *EventLog
 	sessions *SessionService
 	auth     *AuthService
+	account  *AccountService
 	subs     *SubscriptionService
 	cats     *CategoryService
 	curr     *CurrencyService
@@ -63,6 +64,7 @@ func newFixture(t *testing.T) *fixture {
 	hasher := &security.PBKDF2Hasher{Iterations: 1000, SaltLen: 16, KeyLen: 32}
 	f.sessions = NewSessionService(f.repos.Sessions, f.clock)
 	f.auth = NewAuthService(f.repos.Users, hasher, f.sessions, f.events, f.clock)
+	f.account = NewAccountService(f.repos, hasher, f.sessions, security.NewResetCodeStore(ResetCodeTTL), f.email, f.curr, f.events, f.clock)
 	f.cats = NewCategoryService(f.repos.Categories, f.repos.Subscriptions, f.events)
 	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.curr, f.clock)
 	f.search = NewSubscriptionSearchService(f.repos.Subscriptions, conv)
@@ -148,6 +150,76 @@ func TestRegisterAndLogin(t *testing.T) {
 	f.clock.t = f.clock.t.Add(13 * time.Hour)
 	if _, _, err := f.auth.Authenticate(f.ctx, short.Token); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatal("sesja powinna wygasnąć")
+	}
+}
+
+func TestAccountSettingsAndPassword(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	eur, en, budget := "EUR", "en", int64(25000)
+	got, err := f.account.UpdateSettings(f.ctx, u.ID, AccountSettings{BaseCurrency: &eur, Language: &en, BudgetMinor: &budget})
+	if err != nil || got.BaseCurrency != domain.EUR || got.Language != "en" || got.BudgetMinor != 25000 {
+		t.Fatalf("ustawienia: %+v %v", got, err)
+	}
+	gbp := "GBP"
+	if _, err := f.account.UpdateSettings(f.ctx, u.ID, AccountSettings{BaseCurrency: &gbp}); reason(err) != "currency_unavailable" {
+		t.Fatalf("waluta spoza słownika: %v", err)
+	}
+
+	a, _ := f.auth.Login(f.ctx, "ala@example.com", "tajne-haslo-1", false, ClientInfo{})
+	b, _ := f.auth.Login(f.ctx, "ala@example.com", "tajne-haslo-1", false, ClientInfo{})
+	if err := f.account.ChangePassword(f.ctx, u.ID, a.Session.ID, "zle", "nowe-haslo-2"); reason(err) != "password_incorrect" {
+		t.Fatalf("złe obecne hasło: %v", err)
+	}
+	f.must(f.account.ChangePassword(f.ctx, u.ID, a.Session.ID, "tajne-haslo-1", "nowe-haslo-2"))
+	if _, _, err := f.auth.Authenticate(f.ctx, b.Token); err == nil {
+		t.Fatal("inne sesje wylogowane po zmianie hasła")
+	}
+	if _, _, err := f.auth.Authenticate(f.ctx, a.Token); err != nil {
+		t.Fatal("bieżąca sesja zostaje")
+	}
+	if out := f.email.Outbox(); len(out) != 1 || !strings.Contains(out[0].Subject, "password") {
+		t.Fatalf("ostrzeżenie o zmianie hasła po angielsku: %+v", out)
+	}
+}
+
+func TestPasswordReset(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	login, _ := f.auth.Login(f.ctx, "ala@example.com", "tajne-haslo-1", false, ClientInfo{})
+	f.must(f.account.RequestPasswordReset(f.ctx, "nie-ma@example.com", "1.1.1.1"))
+	if len(f.email.Outbox()) != 0 {
+		t.Fatal("dla nieistniejącego konta nic nie wysyłamy")
+	}
+	f.must(f.account.RequestPasswordReset(f.ctx, "ala@example.com", "1.1.1.1"))
+	msg := f.email.Outbox()[0]
+	code := msg.Body[strings.Index(msg.Body, ": ")+2 : strings.Index(msg.Body, ": ")+8]
+	if err := f.account.ResetPassword(f.ctx, "ala@example.com", "000000", "nowe-haslo-3"); reason(err) != "reset_code_invalid" {
+		t.Fatalf("zły kod: %v", err)
+	}
+	f.must(f.account.ResetPassword(f.ctx, "ala@example.com", code, "nowe-haslo-3"))
+	if _, _, err := f.auth.Authenticate(f.ctx, login.Token); err == nil {
+		t.Fatal("reset hasła wylogowuje")
+	}
+	if _, err := f.auth.Login(f.ctx, u.Email, "nowe-haslo-3", false, ClientInfo{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeleteAccountAndExport(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	f.add(u.ID, "Netflix", 49, "PLN", "MONTHLY", "2026-09-17")
+	exp, err := f.account.Export(f.ctx, u.ID)
+	if err != nil || len(exp.Subscriptions) != 1 || exp.User.Email != u.Email {
+		t.Fatalf("eksport danych: %+v %v", exp, err)
+	}
+	if err := f.account.DeleteAccount(f.ctx, u.ID, "zle"); reason(err) != "password_incorrect" {
+		t.Fatal("potwierdzenie hasłem")
+	}
+	f.must(f.account.DeleteAccount(f.ctx, u.ID, "tajne-haslo-1"))
+	if n, _ := f.repos.Subscriptions.Count(f.ctx); n != 0 {
+		t.Fatal("dane usunięte")
 	}
 }
 
@@ -280,6 +352,14 @@ func TestWorkerAndReminders(t *testing.T) {
 	if rep, _ = f.worker.RunOnce(f.ctx, f.clock.t); rep.RemindersSent != 0 {
 		t.Fatal("bez duplikatów")
 	}
+	// tylko push, 1 dzień przed
+	_, err = f.account.UpdateNotificationSettings(f.ctx, u.ID, true, []int{1}, false, true)
+	f.must(err)
+	f.clock.t = day("2026-11-19").Add(8 * time.Hour)
+	rep, _ = f.worker.RunOnce(f.ctx, f.clock.t)
+	if rep.RemindersSent != 1 || len(f.email.Outbox()) != 1 {
+		t.Fatalf("tylko push: %+v", rep)
+	}
 	// termin płatności: wpis w historii i nowa data
 	f.clock.t = day("2026-11-20").Add(8 * time.Hour)
 	rep, _ = f.worker.RunOnce(f.ctx, f.clock.t)
@@ -343,10 +423,12 @@ func TestSummaryAndUpcoming(t *testing.T) {
 	u := f.user("ala@example.com")
 	f.add(u.ID, "Netflix", 49, "PLN", "MONTHLY", "2026-11-20")
 	f.add(u.ID, "JetBrains", 120, "EUR", "YEARLY", "2027-03-01", "software", "education")
+	budget := int64(10000)
+	_, _ = f.account.UpdateSettings(f.ctx, u.ID, AccountSettings{BudgetMinor: &budget})
 	s, err := f.analyt.Summary(f.ctx, u.ID)
 	f.must(err)
 	// 49 + 120*4.25/12 = 49 + 42.50 = 91.50 zł miesięcznie
-	if s.MonthlyTotal.Minor != 9150 || s.YearlyTotal.Minor != 49*12*100+51000 {
+	if s.MonthlyTotal.Minor != 9150 || s.YearlyTotal.Minor != 49*12*100+51000 || s.Budget.Minor != 10000 {
 		t.Fatalf("podsumowanie: %+v", s)
 	}
 	var sum int64

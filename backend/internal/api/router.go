@@ -17,6 +17,8 @@ import (
 // Dependencies - serwisy warstwy logiki wstrzykiwane do warstwy prezentacji.
 type Dependencies struct {
 	Auth          *service.AuthService
+	Accounts      *service.AccountService
+	Sessions      *service.SessionService
 	Subscriptions *service.SubscriptionService
 	Search        *service.SubscriptionSearchService
 	Categories    *service.CategoryService
@@ -50,7 +52,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mw := NewAuthMiddleware(d.Auth)
 	authed, user := mw.RequireAuth, mw.RequireUser
 
-	auth := &AuthHandler{auth: d.Auth}
+	auth := &AuthHandler{auth: d.Auth, accounts: d.Accounts, sessions: d.Sessions}
 	subs := &SubscriptionHandler{subs: d.Subscriptions, search: d.Search}
 	dict := &DictionaryHandler{categories: d.Categories, currencies: d.Currencies}
 	an := &AnalyticsHandler{analytics: d.Analytics, reports: d.Reports}
@@ -71,7 +73,18 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("POST /api/auth/register", auth.Register)
 	mux.HandleFunc("POST /api/auth/login", auth.Login)
 	mux.HandleFunc("POST /api/auth/logout", auth.Logout)
+	mux.HandleFunc("POST /api/auth/password-reset/request", auth.RequestReset)
+	mux.HandleFunc("POST /api/auth/password-reset/confirm", auth.ConfirmReset)
 	mux.HandleFunc("GET /api/me", authed(auth.Me))
+	mux.HandleFunc("PUT /api/me/settings", authed(auth.UpdateSettings))
+	mux.HandleFunc("PUT /api/me/password", authed(auth.ChangePassword))
+	mux.HandleFunc("GET /api/me/sessions", authed(auth.Sessions))
+	mux.HandleFunc("DELETE /api/me/sessions/{id}", authed(auth.RevokeSession))
+	mux.HandleFunc("POST /api/me/sessions/revoke-others", authed(auth.RevokeOtherSessions))
+	mux.HandleFunc("DELETE /api/me", user(auth.DeleteAccount))
+	mux.HandleFunc("GET /api/me/export", user(auth.Export))
+	mux.HandleFunc("GET /api/me/notifications", user(auth.GetNotifications))
+	mux.HandleFunc("PUT /api/me/notifications", user(auth.UpdateNotifications))
 
 	// Słowniki
 	mux.HandleFunc("GET /api/categories", user(dict.Categories))

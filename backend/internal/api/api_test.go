@@ -60,7 +60,8 @@ func newEnv(t *testing.T) *env {
 	_ = os.WriteFile(filepath.Join(static, "assets", "app-abc.js"), []byte("console.log(1)"), 0o644)
 
 	h := NewRouter(Dependencies{
-		Auth: auth, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, curr, clock),
+		Auth: auth, Accounts: service.NewAccountService(repos, hasher, sessions, security.NewResetCodeStore(time.Minute), outbox, curr, events, clock),
+		Sessions: sessions, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, curr, clock),
 		Search: service.NewSubscriptionSearchService(repos.Subscriptions, conv), Categories: cats, Currencies: curr,
 		Analytics:     service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, conv, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, conv, clock),
@@ -126,6 +127,59 @@ func (e *env) register(email string) *client {
 func readAll(r *http.Response) string {
 	b, _ := io.ReadAll(r.Body)
 	return string(b)
+}
+
+func TestSessionsAndPassword(t *testing.T) {
+	e := newEnv(t)
+	a := e.register("ala@example.com")
+	b := e.client()
+	b.status("POST", "/api/auth/login", map[string]any{"email": "ala@example.com", "password": "tajne-haslo-1"}, nil)
+	var sessions []sessionDTO
+	if a.status("GET", "/api/me/sessions", nil, &sessions) != 200 || len(sessions) != 2 {
+		t.Fatalf("sesje: %+v", sessions)
+	}
+	var other string
+	for _, s := range sessions {
+		if !s.Current {
+			other = s.ID
+		}
+		if s.IP != "127.0.0.x" {
+			t.Errorf("zamaskowany IP: %q", s.IP)
+		}
+	}
+	if a.status("DELETE", "/api/me/sessions/"+other, nil, nil) != 204 || b.status("GET", "/api/me", nil, nil) != 401 {
+		t.Fatal("wylogowanie innego urządzenia")
+	}
+	if a.status("PUT", "/api/me/password", map[string]string{"currentPassword": "tajne-haslo-1", "newPassword": "nowe-haslo-22"}, nil) != 204 {
+		t.Fatal("zmiana hasła")
+	}
+	if a.status("GET", "/api/me", nil, nil) != 200 {
+		t.Fatal("bieżąca sesja działa po zmianie hasła")
+	}
+	// reset hasła: kod przychodzi e-mailem
+	c := e.client()
+	if c.status("POST", "/api/auth/password-reset/request", map[string]string{"email": "ala@example.com"}, nil) != 202 {
+		t.Fatal("prośba o kod")
+	}
+	body := e.outbox.Outbox()[0].Body
+	code := body[strings.Index(body, ": ")+2 : strings.Index(body, ": ")+8]
+	if c.status("POST", "/api/auth/password-reset/confirm", map[string]string{"email": "ala@example.com", "code": code, "newPassword": "reset-haslo-3"}, nil) != 204 {
+		t.Fatal("ustawienie hasła kodem")
+	}
+	if a.status("GET", "/api/me", nil, nil) != 401 {
+		t.Fatal("reset hasła wylogowuje wszystkie urządzenia")
+	}
+	var u userDTO
+	en := "en"
+	if c.status("POST", "/api/auth/login", map[string]any{"email": "ala@example.com", "password": "reset-haslo-3"}, nil) != 200 ||
+		c.status("PUT", "/api/me/settings", map[string]any{"language": en, "baseCurrency": "EUR", "budget": 150.5}, &u) != 200 ||
+		u.Language != "en" || u.BaseCurrency != "EUR" || u.Budget != 150.5 {
+		t.Fatalf("ustawienia: %+v", u)
+	}
+	var ns notificationSettingsDTO
+	if c.status("PUT", "/api/me/notifications", notificationSettingsDTO{Enabled: true, DaysBefore: []int{7, 1}, Push: true}, &ns) != 200 || ns.Email || !ns.Push {
+		t.Fatalf("powiadomienia: %+v", ns)
+	}
 }
 
 func TestSPARouting(t *testing.T) {

@@ -27,6 +27,12 @@ type loginRequest struct {
 	Remember bool   `json:"remember"`
 }
 
+type settingsRequest struct {
+	BaseCurrency *string  `json:"baseCurrency"`
+	Language     *string  `json:"language"`
+	Budget       *float64 `json:"budget"`
+}
+
 type subscriptionRequest struct {
 	Name               string   `json:"name"`
 	Amount             float64  `json:"amount"`
@@ -55,6 +61,32 @@ type paymentUpdateRequest struct {
 
 type resumeRequest struct {
 	NextPaymentDate string `json:"nextPaymentDate"`
+}
+
+type passwordChangeRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
+}
+
+type resetRequest struct {
+	Email string `json:"email"`
+}
+
+type resetConfirmRequest struct {
+	Email       string `json:"email"`
+	Code        string `json:"code"`
+	NewPassword string `json:"newPassword"`
+}
+
+type deleteAccountRequest struct {
+	Password string `json:"password"`
+}
+
+type notificationSettingsDTO struct {
+	Enabled    bool  `json:"enabled"`
+	DaysBefore []int `json:"daysBefore"`
+	Email      bool  `json:"email"`
+	Push       bool  `json:"push"`
 }
 
 func parseDate(field, s string) (time.Time, error) {
@@ -299,6 +331,16 @@ func toNotificationDTO(n *domain.Notification) notificationDTO {
 		d.PaymentDate = n.PaymentDate.Format(dateLayout)
 	}
 	return d
+}
+
+type sessionDTO struct {
+	ID         string    `json:"id"`
+	CreatedAt  time.Time `json:"createdAt"`
+	LastSeenAt time.Time `json:"lastSeenAt"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+	UserAgent  string    `json:"userAgent"`
+	IP         string    `json:"ip"`
+	Current    bool      `json:"current"`
 }
 
 // --- panel administratora --------------------------------------------------------------
