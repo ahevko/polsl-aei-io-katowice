@@ -1,6 +1,7 @@
 // Ustawienia konta (diagram "Uwierzytelnianie i konto użytkownika"):
 // Ustaw walutę domyślną, Zmień hasło, Usuń konto (include: Potwierdź
 // usunięcie konta) oraz "Skonfiguruj powiadomienia".
+import { PersonalDictionarySection } from '../../components/settings/PersonalDictionary'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { NotificationSettings } from '../../api/types'
@@ -18,9 +19,10 @@ import { errorMessage, fieldError } from '../../lib/errors'
 import { describeUserAgent } from '../../lib/format'
 import { useRouter } from '../../router/Router'
 
-type Tab = 'profile' | 'notifications' | 'security' | 'data'
+type Tab = 'profile' | 'dictionary' | 'notifications' | 'security' | 'data'
 const TABS: { id: Tab; label: TKey }[] = [
   { id: 'profile', label: 'settings.tabs.profile' },
+  { id: 'dictionary', label: 'settings.tabs.dictionary' },
   { id: 'notifications', label: 'settings.tabs.notifications' },
   { id: 'security', label: 'settings.tabs.security' },
   { id: 'data', label: 'settings.tabs.data' },
@@ -43,6 +45,7 @@ export function SettingsPage() {
       </div>
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="settings-panel">
         {tab === 'profile' && <ProfileSection />}
+        {tab === 'dictionary' && <PersonalDictionarySection />}
         {tab === 'notifications' && <NotificationSection />}
         {tab === 'security' && (
           <>

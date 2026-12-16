@@ -1596,6 +1596,73 @@ tr.editing input {
 }
 
 /* ═════════ responsywność ═════════ */
+/* ustawienia: własne kategorie i typy */
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.settings-section + .settings-section {
+  margin-top: var(--sp-6);
+}
+
+.dict-list {
+  list-style: none;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.dict-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dict-list li:last-child {
+  border-bottom: 0;
+}
+
+.dict-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.dict-input {
+  flex: 1;
+}
+
+.inline-dialog {
+  margin-top: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.inline-form {
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.inline-actions {
+  display: flex;
+  gap: var(--sp-2);
+  justify-content: flex-end;
+}
+
+.add-type {
+  grid-template-columns: minmax(0, 280px) auto;
+  justify-content: start;
+}
+
 @media (max-width: 1180px) {
   .dash-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

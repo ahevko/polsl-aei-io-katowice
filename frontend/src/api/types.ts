@@ -29,7 +29,14 @@ export interface Category {
   color: string
   position: number
   protected: boolean
+  custom: boolean // własna kategoria użytkownika
   subscriptions?: number
+}
+
+export interface PlanType {
+  id: string
+  name: string
+  subscriptions: number
 }
 
 export interface CurrencyRate {
@@ -52,6 +59,35 @@ export interface Subscription {
   notes: string
   url: string
   createdAt: string
+  typeId: string
+  typeName?: string
+  // widok zalogowanego użytkownika (subskrypcje współdzielone)
+  role: 'OWNER' | 'MEMBER'
+  canEdit: boolean
+  myShare: number // procent
+  myPrice: Money
+  myMonthlyCost: Money
+  myStatus?: MemberStatus
+  shared: boolean
+  ownerEmail: string
+  ownerShare: number
+  members: Member[]
+}
+
+export type MemberStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED'
+
+export interface Member {
+  email: string
+  share: number
+  status: MemberStatus
+  canEdit: boolean
+  invitedAt: string
+  respondedAt?: string
+}
+
+export interface SharingInput {
+  ownerShare: number
+  members: { email: string; share: number; canEdit: boolean; reinvite?: boolean }[]
 }
 
 export interface SubscriptionInput {
@@ -64,11 +100,63 @@ export interface SubscriptionInput {
   notes: string
   url: string
   recordPastPayments: boolean
+  typeName?: string
+  sharing?: SharingInput // tylko właściciel; brak = bez zmian
 }
 
 export interface SaveResult {
   subscription: Subscription
   backfilled: number
+  reaccept?: number
+}
+
+// --- katalog usług ---
+
+export interface CatalogPrice {
+  amount: number
+  currency: string
+  updatedAt: string
+}
+
+export interface CatalogPlan {
+  id: string
+  name: string
+  cycle: BillingCycle
+  externalRef: string
+  prices: CatalogPrice[]
+}
+
+export interface CatalogEntry {
+  id: string
+  name: string
+  website: string
+  categoryId: string
+  color: string
+  active: boolean
+  updatedAt: string
+  plans: CatalogPlan[]
+}
+
+export interface ReferencePrice {
+  amount: number
+  currency: string
+  verifiedAt: string
+  origin: string
+  sourceUrl: string
+}
+
+export interface PriceComparison {
+  entryId: string
+  planId: string
+  currency: string
+  catalog: number | null
+  reference: ReferencePrice | null
+}
+
+export interface ReferenceView {
+  fetchedAt: string
+  prices: PriceComparison[]
+  newServices: { id: string; name: string; plans: number }[]
 }
 
 export interface PaymentPreview {
@@ -109,6 +197,7 @@ export interface Occurrence {
   amount: Money
   converted: Money
   categoryIds: string[]
+  shared: boolean
 }
 
 export interface CostSummary {
@@ -122,6 +211,9 @@ export interface CostSummary {
   budget: Money
   upcoming: Occurrence[]
   next30Days: Money
+  openShares: Money // nieprzyjęte udziały w moich subskrypcjach współdzielonych
+  pendingInvitations: number
+  coverOpen: boolean
 }
 
 export interface MonthTotal {
@@ -150,6 +242,8 @@ export interface Payment {
   amount: Money
   converted: Money
   source: PaymentSource
+  total: Money // cała płatność (subskrypcja współdzielona)
+  share: number // procent użytkownika
 }
 
 export interface PaymentQuery {
@@ -178,7 +272,7 @@ export interface ImportResult {
 
 export interface NotificationItem {
   id: string
-  kind: 'REMINDER' | 'SUPPORT' | 'SYSTEM'
+  kind: 'REMINDER' | 'SUPPORT' | 'SYSTEM' | 'SHARING'
   channel: 'EMAIL' | 'PUSH'
   title: string
   body: string

@@ -4,7 +4,17 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { HttpClient } from '../api/httpClient'
-import { AccountApi, AnalyticsApi, AuthApi, DictionaryApi, DevApi, NotificationApi, PaymentApi, SubscriptionApi } from '../api/services'
+import {
+  AccountApi,
+  AnalyticsApi,
+  AuthApi,
+  DictionaryApi,
+  DevApi,
+  NotificationApi,
+  PaymentApi,
+  PersonalApi,
+  SubscriptionApi,
+} from '../api/services'
 import type { User } from '../api/types'
 import { useI18n } from '../i18n/I18nProvider'
 
@@ -12,6 +22,7 @@ export interface Apis {
   auth: AuthApi
   account: AccountApi
   dictionary: DictionaryApi
+  personal: PersonalApi
   subscriptions: SubscriptionApi
   analytics: AnalyticsApi
   payments: PaymentApi
@@ -56,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       auth: new AuthApi(http),
       account: new AccountApi(http),
       dictionary: new DictionaryApi(http),
+      personal: new PersonalApi(http),
       subscriptions: new SubscriptionApi(http),
       analytics: new AnalyticsApi(http),
       payments: new PaymentApi(http),

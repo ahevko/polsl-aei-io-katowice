@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError } from '../../api/httpClient'
 import { CYCLES } from '../../api/types'
-import type { PaymentPreview, Subscription, SubscriptionInput } from '../../api/types'
+import type { PaymentPreview, PlanType, Subscription, SubscriptionInput } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { useDebounced } from '../../hooks/useResource'
 import { useDictionaries } from '../../hooks/useDictionaries'
@@ -46,6 +46,16 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<PaymentPreview | null>(null)
   const [showTemplates, setShowTemplates] = useState(!src)
+  const [typeName, setTypeName] = useState(src?.typeName ?? '')
+  const [types, setTypes] = useState<PlanType[]>([])
+
+  useEffect(() => {
+    let alive = true
+    api.personal.types().then((x) => alive && setTypes(x)).catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [api, src])
 
   // dostępne waluty + dotychczasowa waluta edytowanej subskrypcji (nawet jeśli wyłączona)
   const currencyOptions = useMemo(() => {
@@ -65,7 +75,7 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
     }
     let alive = true
     api.subscriptions
-      .preview({ name: name || 'x', amount, currency, cycle, nextPaymentDate: nextDate, categoryIds, notes: '', url: '', recordPastPayments: true })
+      .preview({ name: name || 'x', amount, currency, cycle, nextPaymentDate: nextDate, categoryIds, notes: '', url: '', recordPastPayments: true, typeName: '' })
       .then((p) => alive && setPreview(p))
       .catch(() => alive && setPreview(null))
     return () => {
@@ -94,7 +104,18 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
     }
     setBusy(true)
     try {
-      await onSubmit({ name: name.trim(), amount, currency, cycle, nextPaymentDate: nextDate, categoryIds, notes, url, recordPastPayments: isPast && record })
+      await onSubmit({
+        name: name.trim(),
+        amount,
+        currency,
+        cycle,
+        nextPaymentDate: nextDate,
+        categoryIds,
+        notes,
+        url,
+        recordPastPayments: isPast && record,
+        typeName: typeName.trim(),
+      })
     } catch (err) {
       setError(err)
     } finally {
@@ -103,7 +124,7 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
   }
 
   const fe = (f: string) => fieldError(error, f, i18n)
-  const known = ['name', 'amount', 'currency', 'cycle', 'nextPaymentDate', 'categoryIds', 'url', 'notes']
+  const known = ['name', 'amount', 'currency', 'cycle', 'nextPaymentDate', 'categoryIds', 'url', 'notes', 'typeName']
   const generic = error && !(error instanceof ApiError && error.field && known.includes(error.field)) ? errorMessage(error, i18n) : null
 
   return (
@@ -143,6 +164,19 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
           )}
         </Field>
 
+        <Field label={t('form.type')} hint={t('form.typeHint')} error={fe('typeName')} id="sub-type" className="span-2">
+          {(id, d) => (
+            <>
+              <input id={id} list="plan-types" value={typeName} onChange={(e) => setTypeName(e.target.value)} maxLength={30} placeholder={t('form.typePlaceholder')} aria-describedby={d} />
+              <datalist id="plan-types">
+                {types.map((x) => (
+                  <option key={x.id} value={x.name} />
+                ))}
+              </datalist>
+            </>
+          )}
+        </Field>
+
         <Field label={t('form.amount')} hint={t('form.amountHint')} error={fe('amount')} id="sub-amount">
           {(id, d) => <MoneyInput id={id} value={amount} onChange={setAmount} describedBy={d} invalid={!!fe('amount')} required />}
         </Field>
@@ -170,6 +204,7 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
           hint={t('form.dateHint')}
           error={fe('nextPaymentDate')}
           className="span-2"
+          id="sub-date"
         >
           {(id, d) => <input id={id} type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} required aria-describedby={d} aria-invalid={!!fe('nextPaymentDate') || undefined} />}
         </Field>
@@ -215,6 +250,7 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
           </div>
           {fe('categoryIds') ? <p className="field-error">{fe('categoryIds')}</p> : <p className="field-hint">{initial ? t('form.categoriesHintEdit') : t('form.categoriesHint')}</p>}
         </div>
+
 
         <Field label={t('form.url')} hint={t('form.urlHint')} error={fe('url')} className="span-2">
           {(id, d) => <input id={id} type="text" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} maxLength={300} placeholder="netflix.com" aria-describedby={d} />}

@@ -12,6 +12,7 @@ import type {
   PaymentPreview,
   PaymentQuery,
   PeriodReport,
+  PlanType,
   SaveResult,
   SessionInfo,
   Subscription,
@@ -121,6 +122,35 @@ export class SubscriptionApi {
   }
   resume(id: string, nextPaymentDate: string) {
     return this.http.post<Subscription>(`/subscriptions/${encodeURIComponent(id)}/resume`, { nextPaymentDate })
+  }
+}
+
+/** Własne kategorie i typy subskrypcji użytkownika. */
+export class PersonalApi {
+  private readonly http: HttpClient
+  constructor(http: HttpClient) {
+    this.http = http
+  }
+  createCategory(name: string, color: string) {
+    return this.http.post<Category>('/categories', { name, color })
+  }
+  updateCategory(id: string, name: string, color: string) {
+    return this.http.put<Category>(`/categories/${encodeURIComponent(id)}`, { name, color })
+  }
+  deleteCategory(id: string) {
+    return this.http.delete<{ moved: number }>(`/categories/${encodeURIComponent(id)}`)
+  }
+  types() {
+    return this.http.get<PlanType[]>('/plan-types')
+  }
+  createType(name: string) {
+    return this.http.post<PlanType>('/plan-types', { name })
+  }
+  renameType(id: string, name: string) {
+    return this.http.put<PlanType>(`/plan-types/${encodeURIComponent(id)}`, { name })
+  }
+  deleteType(id: string) {
+    return this.http.delete(`/plan-types/${encodeURIComponent(id)}`)
   }
 }
 

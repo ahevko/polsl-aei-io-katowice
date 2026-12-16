@@ -10,7 +10,8 @@ interface Dictionaries {
   currencies: CurrencyRate[]
 }
 
-let cache: { at: number; promise: Promise<Dictionaries> } | null = null
+// pamięć podręczna na użytkownika - kategorie własne widzi tylko ich autor
+let cache: { at: number; user: string; promise: Promise<Dictionaries> } | null = null
 const TTL = 5 * 60_000
 
 /** Wymusza ponowne pobranie słowników (np. po zmianach administratora). */
@@ -40,7 +41,9 @@ export function themedColor(hex: string, dark = document.documentElement.dataset
 }
 
 export function useDictionaries() {
-  const { api } = useAuth()
+  const { api, user } = useAuth()
+  const userId = user?.id ?? ''
+  const [version, setVersion] = useState(0)
   const { lang } = useI18n()
   const { theme } = usePreferences() // odświeżenie kolorów po zmianie motywu
   const dark = theme === 'dark' || (theme === 'system' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches)
@@ -48,9 +51,9 @@ export function useDictionaries() {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    if (!cache || Date.now() - cache.at > TTL) {
+    if (!cache || cache.user !== userId || Date.now() - cache.at > TTL) {
       const promise = Promise.all([api.dictionary.categories(), api.dictionary.currencies()]).then(([categories, currencies]) => ({ categories, currencies }))
-      cache = { at: Date.now(), promise }
+      cache = { at: Date.now(), user: userId, promise }
       promise.catch(() => {
         cache = null
       })
@@ -67,7 +70,13 @@ export function useDictionaries() {
     return () => {
       alive = false
     }
-  }, [api])
+  }, [api, userId, version])
+
+  /** Pobiera słowniki ponownie (np. po dodaniu własnej kategorii). */
+  const reload = useCallback(() => {
+    cache = null
+    setVersion((v) => v + 1)
+  }, [])
 
   const categoryName = useCallback(
     (id: string) => {
@@ -87,5 +96,5 @@ export function useDictionaries() {
     [data.categories, dark],
   )
 
-  return { ...data, ready, categoryName, categoryColor }
+  return { ...data, ready, categoryName, categoryColor, reload }
 }

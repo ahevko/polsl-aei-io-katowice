@@ -49,7 +49,7 @@ export function SubscriptionDetailsPage({ id }: { id: string }) {
   return (
     <>
       <PageHeader
-        title={s.name}
+        title={s.typeName ? `${s.name} · ${s.typeName}` : s.name}
         back={
           <Link to="/panel/subscriptions" className="back-link">
             <Icon name="arrowLeft" size={16} /> {t('subs.backToList')}
