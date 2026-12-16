@@ -24,7 +24,7 @@ interface Props {
 
 export function PaymentsTable({ payments, loading, hideName, emptyText, onChanged }: Props) {
   const i18n = useI18n()
-  const { t, date } = i18n
+  const { t, date, money } = i18n
   const { api } = useAuth()
   const { toast, confirm } = useFeedback()
   const [page, setPage] = useState(1)
@@ -126,6 +126,9 @@ export function PaymentsTable({ payments, loading, hideName, emptyText, onChange
                   )}
                   <td className="num">
                     <Amount value={p.amount} />
+                    {p.share > 0 && p.share < 100 && (
+                      <span className="muted small share-note">{t('history.shareOf', { share: p.share, total: money(p.total.amount, p.total.currency) })}</span>
+                    )}
                   </td>
                   <td className="num">{p.converted.currency !== p.amount.currency ? <Amount value={p.converted} /> : <span className="muted">-</span>}</td>
                   <td>

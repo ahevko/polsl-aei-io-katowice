@@ -1300,6 +1300,11 @@ tr.editing input {
   color: var(--accent-text);
 }
 
+.notif-icon.kind-sharing {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
 .notif-icon.kind-support {
   background: var(--info-soft);
   color: var(--info);
@@ -1596,6 +1601,227 @@ tr.editing input {
 }
 
 /* ═════════ responsywność ═════════ */
+/* ---------- subskrypcje współdzielone ---------- */
+
+.badge-shared {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  margin-left: 6px;
+}
+
+.cell-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.share-note {
+  display: block;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sharing {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.sharing legend {
+  padding: 0 6px;
+}
+
+.share-rows {
+  display: grid;
+  gap: 6px;
+}
+
+.share-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 96px 110px minmax(120px, auto) 36px;
+  gap: var(--sp-3);
+  align-items: center;
+}
+
+.share-head {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.share-row.is-owner {
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.share-person {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.is-owner .share-person {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.share-input {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.share-input input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.share-status {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.share-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.share-sum {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.share-sum.ok {
+  color: var(--ok);
+}
+
+.share-sum.bad {
+  color: var(--danger);
+}
+
+.members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.member {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px var(--sp-3);
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.member:last-child {
+  border-bottom: 0;
+}
+
+.member-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.member-share {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.member-date {
+  grid-column: 1 / -1;
+}
+
+.my-categories {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+
+.my-categories h3 {
+  font-size: var(--fs-base);
+}
+
+.my-categories .btn {
+  justify-self: start;
+}
+
+.invitations {
+  border-color: var(--accent-soft-strong);
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-md);
+  margin-bottom: var(--sp-3);
+}
+
+.invitation-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.invitation {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.invitation-head {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: var(--sp-3);
+  align-items: center;
+}
+
+.invitation-cost {
+  display: grid;
+  justify-items: end;
+}
+
+.invitation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+.cover-toggle {
+  margin: calc(var(--sp-2) * -1) 0 var(--sp-4);
+  font-size: var(--fs-sm);
+}
+
+.period-bar .cover-toggle {
+  margin: 0;
+  order: 10;
+}
+
 /* ustawienia: własne kategorie i typy */
 
 .section-head {
@@ -1661,6 +1887,27 @@ tr.editing input {
 .add-type {
   grid-template-columns: minmax(0, 280px) auto;
   justify-content: start;
+}
+
+@media (max-width: 720px) {
+  .share-row {
+    grid-template-columns: 1fr 90px 36px;
+  }
+  .share-row > :nth-child(3),
+  .share-head > :nth-child(4) {
+    display: none;
+  }
+  .share-row > .share-status {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .invitation-head {
+    grid-template-columns: auto 1fr;
+  }
+  .invitation-cost {
+    grid-column: 1 / -1;
+    justify-items: start;
+  }
 }
 
 @media (max-width: 1180px) {

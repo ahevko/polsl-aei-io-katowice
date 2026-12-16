@@ -40,18 +40,6 @@ export function NotificationsPage() {
     notifyCounters()
   }
 
-  // na czas prac nad prototypem: Worker na żądanie (rozliczenie płatności i przypomnienia)
-  const runWorker = async () => {
-    try {
-      const r = await api.dev.runWorker()
-      toast(t('notifications.devWorkerDone', { payments: r.paymentsRecorded, reminders: r.remindersSent }), 'info')
-      void list.reload()
-      notifyCounters()
-    } catch (err) {
-      toast(errorMessage(err, i18n), 'error')
-    }
-  }
-
   const items = list.data?.items ?? []
   return (
     <>
@@ -60,9 +48,6 @@ export function NotificationsPage() {
         lead={t('notifications.lead')}
         actions={
           <>
-            <button type="button" className="btn" onClick={runWorker} title={t('notifications.devWorkerHint')}>
-              <Icon name="refresh" /> {t('notifications.devWorker')}
-            </button>
             {(list.data?.unread ?? 0) > 0 && (
               <button type="button" className="btn" onClick={readAll}>
                 <Icon name="check" /> {t('notifications.readAll')}
@@ -99,7 +84,7 @@ export function NotificationsPage() {
           {items.map((n) => (
             <li key={n.id} className={n.read ? 'notif' : 'notif unread'}>
               <span className={`notif-icon kind-${n.kind.toLowerCase()}`} aria-hidden="true">
-                <Icon name={n.channel === 'EMAIL' ? 'mail' : n.kind === 'SUPPORT' ? 'message' : 'bell'} />
+                <Icon name={n.channel === 'EMAIL' ? 'mail' : n.kind === 'SUPPORT' ? 'message' : n.kind === 'SHARING' ? 'users' : 'bell'} />
               </span>
               <div className="notif-body">
                 <div className="notif-head">

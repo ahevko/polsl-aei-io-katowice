@@ -2,6 +2,7 @@
 // płatności, struktura kosztów i budżet (UC "Analizuj wydatki").
 import { useAuth } from '../../auth/AuthContext'
 import { BudgetBar, DonutChart } from '../../components/charts/Charts'
+import { CoverToggle, useCoverOpen } from '../../components/subscriptions/CoverToggle'
 import { Icon } from '../../components/ui/Icon'
 import { Amount, EmptyState, ErrorBox, PageHeader, ServiceAvatar, Spinner } from '../../components/ui/Primitives'
 import { useDictionaries } from '../../hooks/useDictionaries'
@@ -19,7 +20,8 @@ export function DashboardPage() {
   const { query } = useRouter()
   const { categoryName, categoryColor } = useDictionaries()
   useDocumentTitle(t('nav.dashboard'))
-  const summary = useResource(() => api.analytics.summary(), [api])
+  const [cover, setCover] = useCoverOpen()
+  const summary = useResource(() => api.analytics.summary(cover), [api, cover])
   const subs = useResource(() => api.subscriptions.list({ status: 'ACTIVE', sort: 'cost', order: 'desc' }), [api])
 
   if (summary.loading && !summary.data) return <Spinner />
@@ -40,6 +42,17 @@ export function DashboardPage() {
           </Link>
         }
       />
+
+      {s.pendingInvitations > 0 && (
+        <div className="alert alert-info" role="status">
+          <Icon name="users" />
+          <span>{t('sharing.invitations.notice', { count: s.pendingInvitations })}</span>
+          <Link to="/panel/subscriptions" className="btn btn-small">
+            {t('sharing.invitations.review')}
+          </Link>
+        </div>
+      )}
+      <CoverToggle cover={cover} onChange={setCover} open={s.openShares} />
 
       {empty ? (
         <div className="panel">

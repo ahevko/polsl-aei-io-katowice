@@ -1,5 +1,5 @@
 // Akcje na subskrypcji wspólne dla listy i szczegółów: wstrzymaj, wznów
-// (z wyborem daty), usuń (z potwierdzeniem), duplikuj.
+// (z wyborem daty), usuń (z potwierdzeniem), duplikuj, zrezygnuj z udziału.
 import { useState } from 'react'
 import type { Subscription } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
@@ -31,7 +31,7 @@ export function useSubscriptionActions(onChanged: (s: Subscription | null, id: s
   const remove = async (s: Subscription) => {
     const ok = await confirm({
       title: t('subs.delete.title', { name: s.name }),
-      body: t('subs.delete.text'),
+      body: s.shared ? `${t('subs.delete.text')} ${t('sharing.deleteNote')}` : t('subs.delete.text'),
       confirmLabel: t('subs.delete.confirm'),
       danger: true,
     })
@@ -40,6 +40,26 @@ export function useSubscriptionActions(onChanged: (s: Subscription | null, id: s
       await api.subscriptions.remove(s.id)
       toast(t('subs.toast.deleted', { name: s.name }))
       onChanged(null, s.id)
+      return true
+    } catch (err) {
+      toast(errorMessage(err, i18n), 'error')
+      return false
+    }
+  }
+
+  // uczestnik rezygnuje z subskrypcji współdzielonej (= odrzucenie udziału)
+  const leave = async (s: Subscription) => {
+    const ok = await confirm({
+      title: t('sharing.leaveConfirm.title', { name: s.name }),
+      body: t('sharing.leaveConfirm.text', { owner: s.ownerEmail }),
+      confirmLabel: t('sharing.leave'),
+      danger: true,
+    })
+    if (!ok) return false
+    try {
+      const updated = await api.subscriptions.respond(s.id, false)
+      toast(t('sharing.invitations.rejected', { name: s.name }))
+      onChanged(updated, s.id)
       return true
     } catch (err) {
       toast(errorMessage(err, i18n), 'error')
@@ -61,7 +81,7 @@ export function useSubscriptionActions(onChanged: (s: Subscription | null, id: s
     />
   )
 
-  return { pause, resume: setResuming, remove, duplicate, resumeDialog }
+  return { pause, resume: setResuming, remove, leave, duplicate, resumeDialog }
 }
 
 function ResumeDialog({ sub, onClose, onDone }: { sub: Subscription; onClose: () => void; onDone: (s: Subscription) => void }) {

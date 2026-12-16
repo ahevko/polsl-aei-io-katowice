@@ -48,7 +48,10 @@ export function SubscriptionEditorPage({ id }: { id?: string }) {
           onSubmit={async (input) => {
             const res = id ? await api.subscriptions.update(id, input) : await api.subscriptions.create(input)
             const msg = id ? t('subs.toast.saved', { name: res.subscription.name }) : t('subs.toast.added', { name: res.subscription.name })
-            toast(res.backfilled > 0 ? `${msg} ${t('subs.toast.backfilled', { count: res.backfilled })}` : msg)
+            const parts = [msg]
+            if (res.backfilled > 0) parts.push(t('subs.toast.backfilled', { count: res.backfilled }))
+            if (res.reaccept) parts.push(t('sharing.toast.reaccept', { count: res.reaccept }))
+            toast(parts.join(' '))
             navigate(`/panel/subscriptions/${res.subscription.id}`)
           }}
         />

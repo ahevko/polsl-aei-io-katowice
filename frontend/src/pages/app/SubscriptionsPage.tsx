@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { CYCLES } from '../../api/types'
 import type { BillingCycle, SortField, Subscription, SubscriptionStatus } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
+import { Invitations, isInvitation, isVisible } from '../../components/subscriptions/Invitations'
+import { SharedBadge } from '../../components/subscriptions/Sharing'
 import { useSubscriptionActions } from '../../components/subscriptions/useSubscriptionActions'
 import { Icon } from '../../components/ui/Icon'
 import { Amount, EmptyState, ErrorBox, PageHeader, Segmented, ServiceAvatar, Spinner, StatusBadge, cssVars } from '../../components/ui/Primitives'
@@ -70,7 +72,10 @@ export function SubscriptionsPage() {
   })
 
   const filtered = q !== '' || status !== '' || category !== '' || cycle !== ''
-  const items = list.data ?? []
+  const all = list.data ?? []
+  const invitations = all.filter(isInvitation)
+  const items = all.filter(isVisible)
+  const replace = (u: Subscription) => list.setData((prev) => (prev ?? []).map((x) => (x.id === u.id ? u : x)))
   const ariaSort = (field: SortField): 'ascending' | 'descending' | undefined => (sort === field ? (order === 'asc' ? 'ascending' : 'descending') : undefined)
   const sortBy = (field: SortField) => setQuery({ sort: field, order: sort === field && order === 'asc' ? 'desc' : 'asc' })
 
@@ -142,6 +147,8 @@ export function SubscriptionsPage() {
           />
         </div>
       </div>
+
+      <Invitations items={invitations} onChanged={replace} />
 
       {list.error ? (
         <ErrorBox message={errorMessage(list.error, i18n)} onRetry={list.reload} />
@@ -215,6 +222,7 @@ export function SubscriptionsPage() {
                         <Link to={`/panel/subscriptions/${s.id}`}>{s.name}</Link>
                         {s.typeName && <span className="muted small"> {s.typeName}</span>}
                       </span>
+                      <SharedBadge s={s} />
                     </div>
                   </td>
                   <td>
@@ -224,7 +232,8 @@ export function SubscriptionsPage() {
                     <Amount value={s.price} /> <span className="muted small">/ {t(`cycleShort.${s.cycle}`)}</span>
                   </td>
                   <td className="num">
-                    <Amount value={s.monthlyCost} />
+                    <Amount value={s.myMonthlyCost} />
+                    {s.shared && <span className="muted small share-note">{t('sharing.yourPercent', { share: s.myShare })}</span>}
                   </td>
                   <td>{s.status === 'ACTIVE' ? <DueLabel date={s.nextPaymentDate} /> : <span className="muted">-</span>}</td>
                   <td>
@@ -248,15 +257,15 @@ export function SubscriptionsPage() {
                   <Link to={`/panel/subscriptions/${s.id}`} className="sub-card-name">
                     {s.name}
                   </Link>
-                  {s.typeName && <span className="muted small"> {s.typeName}</span>}
+                  {s.typeName && <span className="muted small"> {s.typeName}</span>} <SharedBadge s={s} />
                   <CategoryTags ids={s.categoryIds} name={categoryName} color={categoryColor} />
                 </div>
                 <RowActions s={s} actions={actions} />
               </div>
               <div className="sub-card-body">
                 <div>
-                  <span className="muted small">{t(`cycle.${s.cycle}`)}</span>
-                  <Amount value={s.price} strong />
+                  <span className="muted small">{s.shared ? t('sharing.yourPercent', { share: s.myShare }) : t(`cycle.${s.cycle}`)}</span>
+                  <Amount value={s.shared ? s.myPrice : s.price} strong />
                 </div>
                 <div>
                   <span className="muted small">{t('subs.cols.next')}</span>
@@ -338,10 +347,12 @@ function RowActions({ s, actions }: { s: Subscription; actions: ReturnType<typeo
       </button>
       {open && (
         <div className={pos.up ? 'dropdown-panel menu menu-fixed up' : 'dropdown-panel menu menu-fixed'} role="menu" style={{ top: pos.top, right: pos.right }}>
-          <button type="button" role="menuitem" className="menu-item" onClick={() => run(() => navigate(`/panel/subscriptions/${s.id}/edit`))}>
-            <Icon name="edit" /> {t('subs.actions.edit')}
-          </button>
-          {s.status === 'ACTIVE' ? (
+          {s.canEdit && (
+            <button type="button" role="menuitem" className="menu-item" onClick={() => run(() => navigate(`/panel/subscriptions/${s.id}/edit`))}>
+              <Icon name="edit" /> {t('subs.actions.edit')}
+            </button>
+          )}
+          {!s.canEdit ? null : s.status === 'ACTIVE' ? (
             <button type="button" role="menuitem" className="menu-item" onClick={() => run(() => actions.pause(s))}>
               <Icon name="pause" /> {t('subs.actions.pause')}
             </button>
@@ -358,9 +369,15 @@ function RowActions({ s, actions }: { s: Subscription; actions: ReturnType<typeo
               <Icon name="external" /> {t('subs.actions.open')}
             </a>
           )}
-          <button type="button" role="menuitem" className="menu-item danger" onClick={() => run(() => void actions.remove(s))}>
-            <Icon name="trash" /> {t('subs.actions.delete')}
-          </button>
+          {s.role === 'OWNER' ? (
+            <button type="button" role="menuitem" className="menu-item danger" onClick={() => run(() => void actions.remove(s))}>
+              <Icon name="trash" /> {t('subs.actions.delete')}
+            </button>
+          ) : (
+            <button type="button" role="menuitem" className="menu-item danger" onClick={() => run(() => void actions.leave(s))}>
+              <Icon name="logout" /> {t('sharing.leave')}
+            </button>
+          )}
         </div>
       )}
     </div>

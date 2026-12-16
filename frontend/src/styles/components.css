@@ -419,6 +419,12 @@ input[type='file']::file-selector-button {
   margin-top: 1px;
 }
 
+.check-small {
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
 /* przełącznik */
 .switch,
 .switch-row {
@@ -769,6 +775,7 @@ label.chip:focus-within {
   color: var(--danger);
 }
 
+.badge-warn,
 .level-warn,
 .ticket-open,
 .source-backfill,

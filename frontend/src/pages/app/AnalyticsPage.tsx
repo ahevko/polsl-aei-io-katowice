@@ -1,6 +1,7 @@
 // Analiza wydatków (UC "Analizuj wydatki (statystyki i wykresy)", extend:
 // "Zmień okres analizy", include: "Grupuj wydatki według kategorii",
 // "Generuj raport graficzny", "Przelicz kwoty na walutę użytkownika").
+import { CoverToggle, useCoverOpen } from '../../components/subscriptions/CoverToggle'
 import { useAuth } from '../../auth/AuthContext'
 import { BarChart, DonutChart } from '../../components/charts/Charts'
 import { useFeedback } from '../../components/ui/Feedback'
@@ -35,7 +36,9 @@ export function AnalyticsPage() {
 
   const preset = (query.get('period') as PresetKey | null) ?? (query.get('from') ? null : 'around')
   const [from, to] = preset && PRESETS[preset] ? PRESETS[preset]() : [query.get('from') ?? monthISO(-5), query.get('to') ?? monthISO(6)]
-  const report = useResource(() => api.analytics.report(from, to), [api, from, to, user?.baseCurrency])
+  const [cover, setCover] = useCoverOpen()
+  const report = useResource(() => api.analytics.report(from, to, cover), [api, from, to, cover, user?.baseCurrency])
+  const open = useResource(() => api.analytics.summary(false).then((x) => x.openShares), [api])
 
   const setCurrency = async (code: string) => {
     try {
@@ -65,6 +68,7 @@ export function AnalyticsPage() {
       />
 
       <div className="toolbar period-bar">
+        <CoverToggle cover={cover} onChange={setCover} open={open.data ?? undefined} />
         <label className="inline-field">
           <span>{t('analytics.period')}</span>
           <select value={preset ?? 'custom'} onChange={(e) => (e.target.value === 'custom' ? setQuery({ period: undefined, from, to }) : setQuery({ period: e.target.value, from: undefined, to: undefined }))}>

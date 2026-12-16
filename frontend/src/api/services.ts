@@ -123,6 +123,14 @@ export class SubscriptionApi {
   resume(id: string, nextPaymentDate: string) {
     return this.http.post<Subscription>(`/subscriptions/${encodeURIComponent(id)}/resume`, { nextPaymentDate })
   }
+  /** Odpowiedź na zaproszenie do subskrypcji współdzielonej (albo rezygnacja). */
+  respond(id: string, accept: boolean, categoryIds: string[] = []) {
+    return this.http.post<Subscription>(`/subscriptions/${encodeURIComponent(id)}/respond`, { accept, categoryIds })
+  }
+  /** Własne kategorie subskrypcji (np. uczestnika subskrypcji współdzielonej). */
+  setCategories(id: string, categoryIds: string[]) {
+    return this.http.put<Subscription>(`/subscriptions/${encodeURIComponent(id)}/categories`, { categoryIds })
+  }
 }
 
 /** Własne kategorie i typy subskrypcji użytkownika. */
@@ -159,14 +167,17 @@ export class AnalyticsApi {
   constructor(http: HttpClient) {
     this.http = http
   }
-  summary() {
-    return this.http.get<CostSummary>('/analytics/summary')
+  // cover = true: właściciel liczy jako swoje udziały nieprzyjęte przez uczestników
+  summary(cover = false) {
+    return this.http.get<CostSummary>('/analytics/summary' + queryString({ cover: cover ? 1 : undefined }))
   }
-  report(from: string, to: string) {
-    return this.http.get<PeriodReport>('/analytics/report' + queryString({ from, to }))
+  report(from: string, to: string, cover = false) {
+    return this.http.get<PeriodReport>('/analytics/report' + queryString({ from, to, cover: cover ? 1 : undefined }))
   }
-  calendar(from: string, to: string) {
-    return this.http.get<{ baseCurrency: string; payments: Occurrence[] }>('/analytics/calendar' + queryString({ from, to }))
+  calendar(from: string, to: string, cover = false) {
+    return this.http.get<{ baseCurrency: string; payments: Occurrence[] }>(
+      '/analytics/calendar' + queryString({ from, to, cover: cover ? 1 : undefined }),
+    )
   }
 }
 
@@ -217,13 +228,3 @@ export interface CategoryPayload {
   position?: number
 }
 
-export class DevApi {
-  private readonly http: HttpClient
-  constructor(http: HttpClient) {
-    this.http = http
-  }
-  /** Ręczne uruchomienie Workera (na czas prac nad prototypem). */
-  runWorker() {
-    return this.http.post<{ paymentsRecorded: number; remindersSent: number }>('/dev/worker/run')
-  }
-}

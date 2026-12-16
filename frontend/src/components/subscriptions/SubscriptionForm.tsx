@@ -1,6 +1,7 @@
 // Formularz dodawania / edycji subskrypcji (UC "Dodaj subskrypcję",
 // "Edytuj subskrypcję", include: Przypisz kategorię, Wylicz datę następnej
-// płatności). Cała operacja mieści się na jednym ekranie (wymaganie WSS).
+// płatności; extend: Udostępnij subskrypcję).
+// Cała operacja mieści się na jednym ekranie (wymaganie WSS).
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError } from '../../api/httpClient'
@@ -17,6 +18,8 @@ import { MoneyInput } from '../ui/Inputs'
 import { Field, Segmented, ServiceAvatar, cssVars } from '../ui/Primitives'
 import { SERVICE_TEMPLATES } from './templates'
 import type { ServiceTemplate } from './templates'
+import { SharingEditor, initialSharing, parsePercent } from './Sharing'
+import type { SharingState } from './Sharing'
 
 interface Props {
   initial?: Subscription
@@ -48,6 +51,9 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
   const [showTemplates, setShowTemplates] = useState(!src)
   const [typeName, setTypeName] = useState(src?.typeName ?? '')
   const [types, setTypes] = useState<PlanType[]>([])
+  // podział kosztów edytuje tylko właściciel (kopia zaczyna bez uczestników)
+  const isOwner = !initial || initial.role === 'OWNER'
+  const [sharing, setSharing] = useState<SharingState>(() => initialSharing(copyOf ? undefined : initial, i18n.lang))
 
   useEffect(() => {
     let alive = true
@@ -93,6 +99,15 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
     window.setTimeout(() => document.getElementById('sub-amount')?.focus(), 0)
   }
 
+  const sharingInput = () => {
+    if (!isOwner) return undefined
+    if (!sharing.enabled) return initial?.shared ? { ownerShare: 100, members: [] } : undefined
+    return {
+      ownerShare: parsePercent(sharing.ownerShare) ?? 0,
+      members: sharing.members.map((m) => ({ email: m.email.trim(), share: parsePercent(m.share) ?? 0, canEdit: m.canEdit, reinvite: m.reinvite || undefined })),
+    }
+  }
+
   const toggleCategory = (id: string) => setCategoryIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))
 
   const submit = async (e: FormEvent) => {
@@ -115,6 +130,7 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
         url,
         recordPastPayments: isPast && record,
         typeName: typeName.trim(),
+        sharing: sharingInput(),
       })
     } catch (err) {
       setError(err)
@@ -124,8 +140,10 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
   }
 
   const fe = (f: string) => fieldError(error, f, i18n)
-  const known = ['name', 'amount', 'currency', 'cycle', 'nextPaymentDate', 'categoryIds', 'url', 'notes', 'typeName']
-  const generic = error && !(error instanceof ApiError && error.field && known.includes(error.field)) ? errorMessage(error, i18n) : null
+  const known = ['name', 'amount', 'currency', 'cycle', 'nextPaymentDate', 'categoryIds', 'url', 'notes', 'typeName', 'ownerShare', 'members']
+  const isKnown = (f: string) => known.includes(f) || f.startsWith('members.')
+  const generic = error && !(error instanceof ApiError && error.field && isKnown(error.field)) ? errorMessage(error, i18n) : null
+  const shareAmount = (percent: number) => (amount !== null ? money((amount * percent) / 100, currency) : '-')
 
   return (
     <form className="form sub-form" onSubmit={submit} noValidate>
@@ -248,9 +266,22 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
               </button>
             ))}
           </div>
-          {fe('categoryIds') ? <p className="field-error">{fe('categoryIds')}</p> : <p className="field-hint">{initial ? t('form.categoriesHintEdit') : t('form.categoriesHint')}</p>}
+          {fe('categoryIds') ? (
+            <p className="field-error">{fe('categoryIds')}</p>
+          ) : (
+            <p className="field-hint">
+              {initial ? t('form.categoriesHintEdit') : t('form.categoriesHint')} {initial?.shared && t('form.categoriesShared')}
+            </p>
+          )}
         </div>
 
+        {isOwner ? (
+          <SharingEditor value={sharing} onChange={setSharing} amountText={shareAmount} error={error} i18n={i18n} />
+        ) : (
+          <p className="field-hint span-2">
+            <Icon name="users" size={15} /> {t('sharing.memberEditing', { owner: initial?.ownerEmail ?? '' })}
+          </p>
+        )}
 
         <Field label={t('form.url')} hint={t('form.urlHint')} error={fe('url')} className="span-2">
           {(id, d) => <input id={id} type="text" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} maxLength={300} placeholder="netflix.com" aria-describedby={d} />}

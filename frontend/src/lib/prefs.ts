@@ -10,6 +10,7 @@ export const PrefKeys = {
   privacy: 'privacy',
   storageNotice: 'storage-notice',
   subsView: 'subs-view',
+  coverOpen: 'cover-open',
 } as const
 
 export function readPref(key: string): string | null {

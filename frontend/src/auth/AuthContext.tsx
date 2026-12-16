@@ -9,7 +9,6 @@ import {
   AnalyticsApi,
   AuthApi,
   DictionaryApi,
-  DevApi,
   NotificationApi,
   PaymentApi,
   PersonalApi,
@@ -27,7 +26,6 @@ export interface Apis {
   analytics: AnalyticsApi
   payments: PaymentApi
   notifications: NotificationApi
-  dev: DevApi
 }
 
 interface AuthState {
@@ -72,7 +70,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       analytics: new AnalyticsApi(http),
       payments: new PaymentApi(http),
       notifications: new NotificationApi(http),
-      dev: new DevApi(http),
     }
   }, [setUser])
 

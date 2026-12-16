@@ -1,5 +1,6 @@
 // Kalendarz płatności: miniony dni pokazują faktyczne płatności z historii,
 // a dzisiejszy i przyszłe - zaplanowane terminy aktywnych subskrypcji.
+import { useCoverOpen } from '../../components/subscriptions/CoverToggle'
 import { useMemo, useState } from 'react'
 import { useAuth } from '../../auth/AuthContext'
 import { Icon } from '../../components/ui/Icon'
@@ -32,12 +33,13 @@ export function CalendarPage() {
   const last = new Date(y, m, 0)
   const today = todayISO()
   const [selected, setSelected] = useState<string | null>(null)
+  const [cover] = useCoverOpen() // ta sama preferencja co na pulpicie
 
   const data = useResource(async () => {
     const from = toISODate(first)
     const to = toISODate(last)
     const [planned, paid] = await Promise.all([
-      to >= today ? api.analytics.calendar(from < today ? today : from, to) : Promise.resolve({ baseCurrency: user?.baseCurrency ?? 'PLN', payments: [] }),
+      to >= today ? api.analytics.calendar(from < today ? today : from, to, cover) : Promise.resolve({ baseCurrency: user?.baseCurrency ?? 'PLN', payments: [] }),
       from < today ? api.payments.list({ from, to: to < today ? to : toISODate(new Date(Date.now() - 86_400_000)) }) : Promise.resolve([]),
     ])
     const byDay = new Map<string, DayItem[]>()
@@ -46,7 +48,7 @@ export function CalendarPage() {
     for (const o of planned.payments) push(o.date, { key: `${o.subscriptionId}-${o.date}`, subscriptionId: o.subscriptionId, name: o.name, amount: o.amount.amount, currency: o.amount.currency, converted: o.converted.amount, planned: true })
     return { byDay, base: planned.baseCurrency }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, month])
+  }, [api, month, cover])
 
   const weeks = useMemo(() => {
     const startOffset = (first.getDay() + 6) % 7 // tydzień od poniedziałku
