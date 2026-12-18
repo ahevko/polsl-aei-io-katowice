@@ -13,6 +13,7 @@ import {
   PaymentApi,
   PersonalApi,
   SubscriptionApi,
+  SupportApi,
 } from '../api/services'
 import type { User } from '../api/types'
 import { useI18n } from '../i18n/I18nProvider'
@@ -26,6 +27,7 @@ export interface Apis {
   analytics: AnalyticsApi
   payments: PaymentApi
   notifications: NotificationApi
+  support: SupportApi
 }
 
 interface AuthState {
@@ -70,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       analytics: new AnalyticsApi(http),
       payments: new PaymentApi(http),
       notifications: new NotificationApi(http),
+      support: new SupportApi(http),
     }
   }, [setUser])
 

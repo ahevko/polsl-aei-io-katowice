@@ -31,6 +31,7 @@ export const USER_NAV: NavItem[] = [
 
 export const USER_NAV_BOTTOM: NavItem[] = [
   { to: '/panel/settings', label: 'nav.settings', icon: 'sliders' },
+  { to: '/panel/support', label: 'nav.support', icon: 'help' },
 ]
 
 

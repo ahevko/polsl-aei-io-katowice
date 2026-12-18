@@ -18,6 +18,8 @@ import type {
   Subscription,
   SubscriptionInput,
   SubscriptionQuery,
+  Ticket,
+  TicketCategory,
   User,
 } from './types'
 
@@ -218,6 +220,19 @@ export class NotificationApi {
   }
   markAllRead() {
     return this.http.post<void>('/notifications/read-all')
+  }
+}
+
+export class SupportApi {
+  private readonly http: HttpClient
+  constructor(http: HttpClient) {
+    this.http = http
+  }
+  mine() {
+    return this.http.get<Ticket[]>('/support/tickets')
+  }
+  create(category: TicketCategory, subject: string, message: string) {
+    return this.http.post<Ticket>('/support/tickets', { category, subject, message })
   }
 }
 

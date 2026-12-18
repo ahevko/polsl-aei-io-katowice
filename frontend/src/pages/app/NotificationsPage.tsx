@@ -100,6 +100,11 @@ export function NotificationsPage() {
                       {t('notifications.openSubscription')}
                     </Link>
                   )}
+                  {n.kind === 'SUPPORT' && (
+                    <Link to="/panel/support" className="link-more">
+                      {t('notifications.openSupport')}
+                    </Link>
+                  )}
                   {!n.read && (
                     <button type="button" className="link-btn" onClick={() => markRead(n)}>
                       {t('notifications.markRead')}

@@ -16,6 +16,7 @@ import { SettingsPage } from './pages/app/SettingsPage'
 import { SubscriptionDetailsPage } from './pages/app/SubscriptionDetailsPage'
 import { SubscriptionEditorPage } from './pages/app/SubscriptionEditorPage'
 import { SubscriptionsPage } from './pages/app/SubscriptionsPage'
+import { SupportPage } from './pages/app/SupportPage'
 import { LoginPage, RegisterPage, ResetPasswordPage } from './pages/public/AuthPages'
 import { NotFoundPage } from './pages/public/InfoPages'
 import { Navigate, matchPath, useRouter } from './router/Router'
@@ -44,6 +45,7 @@ const ROUTES: RouteDef[] = [
   { path: '/panel/history', access: 'user', render: () => <HistoryPage /> },
   { path: '/panel/notifications', access: 'user', render: () => <NotificationsPage /> },
   { path: '/panel/settings', access: 'user', render: () => <SettingsPage /> },
+  { path: '/panel/support', access: 'user', render: () => <SupportPage /> },
 
 ]
 
