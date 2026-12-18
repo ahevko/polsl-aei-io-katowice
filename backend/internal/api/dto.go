@@ -468,6 +468,78 @@ func toTicketDTO(t *domain.SupportTicket) ticketDTO {
 
 // --- panel administratora --------------------------------------------------------------
 
+type adminUserDTO struct {
+	ID            string     `json:"id"`
+	Email         string     `json:"email"`
+	Role          string     `json:"role"`
+	Language      string     `json:"language"`
+	BaseCurrency  string     `json:"baseCurrency"`
+	Blocked       bool       `json:"blocked"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	LastLoginAt   *time.Time `json:"lastLoginAt,omitempty"`
+	Subscriptions int        `json:"subscriptions"`
+	Tickets       int        `json:"tickets"`
+}
+
+func toAdminUserDTO(v service.UserView) adminUserDTO {
+	u := v.User
+	return adminUserDTO{ID: u.ID, Email: u.Email, Role: string(u.Role), Language: u.Language, BaseCurrency: string(u.BaseCurrency),
+		Blocked: u.Blocked, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt, Subscriptions: v.Subscriptions, Tickets: v.Tickets}
+}
+
+type workerDTO struct {
+	LastRun          *time.Time `json:"lastRun,omitempty"`
+	Day              string     `json:"day,omitempty"`
+	PaymentsRecorded int        `json:"paymentsRecorded"`
+	RemindersSent    int        `json:"remindersSent"`
+	RatesUpdated     int        `json:"ratesUpdated"`
+	SessionsRemoved  int        `json:"sessionsRemoved"`
+	DurationMs       int64      `json:"durationMs"`
+	LastError        string     `json:"lastError,omitempty"`
+	IntervalMinutes  int        `json:"intervalMinutes"`
+}
+
+func toWorkerDTO(st service.WorkerStatus) workerDTO {
+	r := st.LastReport
+	d := workerDTO{PaymentsRecorded: r.PaymentsRecorded, RemindersSent: r.RemindersSent, RatesUpdated: r.RatesUpdated,
+		SessionsRemoved: r.SessionsRemoved, DurationMs: r.Duration.Milliseconds(), LastError: st.LastError,
+		IntervalMinutes: int(st.Interval.Minutes())}
+	if !st.LastRun.IsZero() {
+		t := st.LastRun
+		d.LastRun, d.Day = &t, r.Day.Format(dateLayout)
+	}
+	return d
+}
+
+type adminStatsDTO struct {
+	Users             int        `json:"users"`
+	Admins            int        `json:"admins"`
+	Subscriptions     int        `json:"subscriptions"`
+	Payments          int        `json:"payments"`
+	OpenTickets       int        `json:"openTickets"`
+	InProgressTickets int        `json:"inProgressTickets"`
+	Database          string     `json:"database"`
+	DatabaseOK        bool       `json:"databaseOk"`
+	EmailMode         string     `json:"emailMode"`
+	RatesSource       string     `json:"ratesSource"`
+	RatesUpdatedAt    *time.Time `json:"ratesUpdatedAt,omitempty"`
+	Version           string     `json:"version"`
+	StartedAt         time.Time  `json:"startedAt"`
+	Worker            workerDTO  `json:"worker"`
+}
+
+func toAdminStatsDTO(s *service.AdminStats) adminStatsDTO {
+	d := adminStatsDTO{Users: s.Users, Admins: s.Admins, Subscriptions: s.Subscriptions, Payments: s.Payments,
+		OpenTickets: s.OpenTickets, InProgressTickets: s.InProgressTickets, Database: s.Info.Database, DatabaseOK: s.DatabaseOK,
+		EmailMode: s.Info.EmailMode, RatesSource: s.Info.RatesSource, Version: s.Info.Version, StartedAt: s.Info.StartedAt,
+		Worker: toWorkerDTO(s.Worker)}
+	if !s.RatesUpdatedAt.IsZero() {
+		t := s.RatesUpdatedAt
+		d.RatesUpdatedAt = &t
+	}
+	return d
+}
+
 type outboxDTO struct {
 	To      string    `json:"to"`
 	Subject string    `json:"subject"`

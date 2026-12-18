@@ -26,6 +26,8 @@ type config struct {
 	TrustProxy     bool
 	WorkerInterval time.Duration
 	Rates          string // simulator | off
+	AdminEmail     string
+	AdminPassword  string
 	SeedDemo       bool
 }
 
@@ -54,23 +56,25 @@ func loadConfig() config {
 	flag.BoolVar(&c.TrustProxy, "trust-proxy", envBool("TRUST_PROXY", false), "serwer za reverse proxy - ufaj X-Forwarded-For (TRUST_PROXY)")
 	flag.DurationVar(&c.WorkerInterval, "worker-interval", time.Hour, "co ile uruchamiać Workera")
 	flag.StringVar(&c.Rates, "rates", env("RATES_SOURCE", "simulator"), "źródło kursów walut: simulator albo off (RATES_SOURCE)")
+	flag.StringVar(&c.AdminEmail, "admin-email", env("ADMIN_EMAIL", ""), "e-mail konta administratora tworzonego przy starcie (ADMIN_EMAIL); hasło: ADMIN_PASSWORD")
 	flag.BoolVar(&c.SeedDemo, "seed-demo", envBool("SEED_DEMO", true), "konto demo@example.com z przykładowymi danymi (SEED_DEMO)")
 	flag.Parse()
+	c.AdminPassword = os.Getenv("ADMIN_PASSWORD")
 	return c
 }
 
 // openStorage wybiera implementację warstwy danych. Dzięki wzorcowi
 // Repozytorium reszta aplikacji nie wie, która baza jest używana.
-func openStorage(ctx context.Context, c config) (repository.Repositories, error) {
+func openStorage(ctx context.Context, c config) (repository.Repositories, func(context.Context) error, error) {
 	switch c.DB {
 	case "sqlite":
 		db, err := sqldb.Open(ctx, sqldb.SQLite, c.SQLitePath)
 		if err != nil {
-			return repository.Repositories{}, err
+			return repository.Repositories{}, nil, err
 		}
-		return db.Repositories(), nil
+		return db.Repositories(), db.Ping, nil
 	case "memory":
-		return memory.New(), nil
+		return memory.New(), nil, nil
 	}
-	return repository.Repositories{}, fmt.Errorf("nieznany rodzaj bazy %q (dozwolone: sqlite, memory)", c.DB)
+	return repository.Repositories{}, nil, fmt.Errorf("nieznany rodzaj bazy %q (dozwolone: sqlite, memory)", c.DB)
 }

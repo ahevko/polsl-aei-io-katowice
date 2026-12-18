@@ -56,6 +56,9 @@ func newEnv(t *testing.T) *env {
 	if err := cats.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := auth.EnsureAdmin(ctx, "root@example.com", "Silne-haslo-2026"); err != nil {
+		t.Fatal(err)
+	}
 	static := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(static, "assets"), 0o755)
 	_ = os.WriteFile(filepath.Join(static, "index.html"), []byte("<!doctype html><title>SubMonitor</title>"), 0o644)
@@ -69,7 +72,8 @@ func newEnv(t *testing.T) *env {
 		Analytics:     service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, conv, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, conv, clock),
 		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, curr, conv, clock),
-		Notifications: notifs, Support: support, Worker: worker, Events: events, EmailOutbox: outbox, Logger: logger,
+		Notifications: notifs, Support: support, Events: events, EmailOutbox: outbox, Logger: logger,
+		Admin: service.NewAdminService(repos, sessions, worker, curr, events, clock, service.SystemInfo{Database: "memory", Version: "test"}),
 	}, Options{StaticDir: static, Version: "test"})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
@@ -187,7 +191,7 @@ func TestSessionsAndPassword(t *testing.T) {
 
 func TestSPARouting(t *testing.T) {
 	e := newEnv(t)
-	for _, p := range []string{"/", "/panel", "/panel/subscriptions/abc", "/login"} {
+	for _, p := range []string{"/", "/panel", "/panel/subscriptions/abc", "/admin/users", "/login"} {
 		res, err := http.Get(e.srv.URL + p)
 		if err != nil {
 			t.Fatal(err)

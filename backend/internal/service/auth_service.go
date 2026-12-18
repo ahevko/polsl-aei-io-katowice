@@ -111,3 +111,26 @@ func (s *AuthService) Authenticate(ctx context.Context, token string) (*domain.U
 	}
 	return u, sess, nil
 }
+
+// EnsureAdmin tworzy konto administratora przy starcie serwera (dane
+// z konfiguracji). Jeśli konto istnieje, nic nie zmienia.
+func (s *AuthService) EnsureAdmin(ctx context.Context, email, password string) (bool, error) {
+	email = domain.NormalizeEmail(email)
+	if _, err := s.users.GetByEmail(ctx, email); err == nil {
+		return false, nil
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return false, err
+	}
+	if err := domain.ValidatePassword(password, email); err != nil {
+		return false, err
+	}
+	hash, err := s.hasher.Hash(password)
+	if err != nil {
+		return false, err
+	}
+	u, err := domain.NewAdmin(email, hash, s.clock.Now())
+	if err != nil {
+		return false, err
+	}
+	return true, s.users.Add(ctx, u)
+}

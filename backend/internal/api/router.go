@@ -29,7 +29,7 @@ type Dependencies struct {
 	History       *service.PaymentHistoryService
 	Notifications *service.NotificationService
 	Support       *service.SupportService
-	Worker        *service.BillingWorker
+	Admin         *service.AdminService
 	Events        *service.EventLog
 	EmailOutbox   *notify.EmailSimulator // nil przy prawdziwym SMTP
 	Logger        *log.Logger
@@ -52,7 +52,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 		d.Logger.Printf("błąd wewnętrzny: %v", err)
 	}
 	mw := NewAuthMiddleware(d.Auth)
-	authed, user := mw.RequireAuth, mw.RequireUser
+	authed, user, admin := mw.RequireAuth, mw.RequireUser, mw.RequireAdmin
 
 	auth := &AuthHandler{auth: d.Auth, accounts: d.Accounts, sessions: d.Sessions}
 	subs := &SubscriptionHandler{subs: d.Subscriptions, search: d.Search}
@@ -62,7 +62,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	pay := &PaymentHandler{history: d.History}
 	notif := &NotificationHandler{notifications: d.Notifications}
 	sup := &SupportHandler{support: d.Support}
-	dev := &DevHandler{worker: d.Worker, outbox: d.EmailOutbox}
+	adm := &AdminHandler{admin: d.Admin, support: d.Support, events: d.Events, outbox: d.EmailOutbox}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
@@ -130,9 +130,16 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("GET /api/support/tickets", user(sup.Mine))
 	mux.HandleFunc("POST /api/support/tickets", user(sup.Create))
 
-	// Narzędzia na czas prac nad prototypem (Worker na żądanie, symulator e-mail)
-	mux.HandleFunc("POST /api/dev/worker/run", user(dev.RunWorker))
-	mux.HandleFunc("GET /api/dev/outbox", user(dev.Outbox))
+	// Administracja (diagram "Administracja systemem") - tylko rola ADMIN
+	mux.HandleFunc("GET /api/admin/stats", admin(adm.Stats))
+	mux.HandleFunc("GET /api/admin/users", admin(adm.Users))
+	mux.HandleFunc("POST /api/admin/users/{id}/block", admin(adm.setBlocked(true)))
+	mux.HandleFunc("POST /api/admin/users/{id}/unblock", admin(adm.setBlocked(false)))
+	mux.HandleFunc("GET /api/admin/tickets", admin(adm.Tickets))
+	mux.HandleFunc("PUT /api/admin/tickets/{id}", admin(adm.AnswerTicket))
+	mux.HandleFunc("GET /api/admin/events", admin(adm.Events))
+	mux.HandleFunc("POST /api/admin/worker/run", admin(adm.RunWorker))
+	mux.HandleFunc("GET /api/admin/outbox", admin(adm.Outbox))
 
 	mux.HandleFunc("/api/", apiNotFound) // nieznane endpointy API -> 404 w JSON
 

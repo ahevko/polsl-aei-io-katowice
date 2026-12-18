@@ -38,7 +38,7 @@ func main() {
 
 func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	// --- Warstwa dostępu do danych i integracji ---
-	repos, err := openStorage(ctx, cfg)
+	repos, ping, err := openStorage(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -72,12 +72,23 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		notifications, clock)
 	worker := service.NewBillingWorker(repos, notifications, currencies, sessions, events, clock, logger)
 	support := service.NewSupportService(repos.Tickets, repos.Users, notifications, events, clock)
+	admin := service.NewAdminService(repos, sessions, worker, currencies, events, clock, service.SystemInfo{
+		Version: Version, Database: cfg.DB, EmailMode: emailMode, StartedAt: time.Now(), PingDB: ping, RatesSource: currencies.SourceName()})
 
 	if err := currencies.EnsureDefaults(ctx); err != nil {
 		return err
 	}
 	if err := categories.EnsureDefaults(ctx); err != nil {
 		return err
+	}
+	if cfg.AdminEmail != "" {
+		created, err := authSvc.EnsureAdmin(ctx, cfg.AdminEmail, cfg.AdminPassword)
+		if err != nil {
+			return errors.New("nie udało się utworzyć konta administratora (ADMIN_EMAIL / ADMIN_PASSWORD): " + err.Error())
+		}
+		if created {
+			logger.Printf("Utworzono konto administratora %s", notify.MaskEmail(cfg.AdminEmail))
+		}
 	}
 	if cfg.SeedDemo {
 		seedDemo(ctx, logger, authSvc, subs, categories)
@@ -95,7 +106,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		Currencies: currencies, Analytics: service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, converter, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, converter, clock),
 		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, currencies, converter, clock),
-		Notifications: notifications, Support: support, Worker: worker, Events: events, EmailOutbox: outbox, Logger: logger,
+		Notifications: notifications, Support: support, Admin: admin, Events: events, EmailOutbox: outbox, Logger: logger,
 	}, api.Options{StaticDir: staticPath, CORSOrigin: cfg.DevCORS, SecureCookies: cfg.SecureCookies,
 		TrustProxy: cfg.TrustProxy, Version: Version})
 

@@ -51,6 +51,7 @@ type fixture struct {
 	types    *PlanTypeService
 	worker   *BillingWorker
 	support  *SupportService
+	admin    *AdminService
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -77,6 +78,7 @@ func newFixture(t *testing.T) *fixture {
 	f.history = NewPaymentHistoryService(f.repos.Payments, f.repos.Subscriptions, f.repos.Users, f.curr, conv, f.clock)
 	f.worker = NewBillingWorker(f.repos, f.notifs, f.curr, f.sessions, f.events, f.clock, logger)
 	f.support = NewSupportService(f.repos.Tickets, f.repos.Users, f.notifs, f.events, f.clock)
+	f.admin = NewAdminService(f.repos, f.sessions, f.worker, f.curr, f.events, f.clock, SystemInfo{Database: "memory"})
 	f.must(f.curr.EnsureDefaults(f.ctx))
 	f.must(f.cats.EnsureDefaults(f.ctx))
 	return f
@@ -154,6 +156,43 @@ func TestRegisterAndLogin(t *testing.T) {
 	f.clock.t = f.clock.t.Add(13 * time.Hour)
 	if _, _, err := f.auth.Authenticate(f.ctx, short.Token); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatal("sesja powinna wygasnąć")
+	}
+}
+
+func TestBlockedAndAdmin(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	res, _ := f.auth.Login(f.ctx, "ala@example.com", "tajne-haslo-1", false, ClientInfo{})
+	created, err := f.auth.EnsureAdmin(f.ctx, "admin@example.com", "Silne-haslo-2026")
+	if err != nil || !created {
+		t.Fatalf("admin: %v", err)
+	}
+	if again, _ := f.auth.EnsureAdmin(f.ctx, "admin@example.com", "inne-haslo-1"); again {
+		t.Fatal("drugi raz nie tworzy konta")
+	}
+	if _, err := f.admin.SetBlocked(f.ctx, "admin", u.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.auth.Authenticate(f.ctx, res.Token); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("zablokowany użytkownik zostaje wylogowany: %v", err)
+	}
+	if _, err := f.auth.Login(f.ctx, "ala@example.com", "tajne-haslo-1", false, ClientInfo{}); !errors.Is(err, domain.ErrAccountLocked) {
+		t.Fatalf("logowanie zablokowanego: %v", err)
+	}
+	admin, _ := f.repos.Users.GetByEmail(f.ctx, "admin@example.com")
+	if _, err := f.admin.SetBlocked(f.ctx, "admin", admin.ID, true); !errors.Is(err, domain.ErrInvalidState) {
+		t.Fatal("administratora nie można zablokować")
+	}
+	if err := f.account.DeleteAccount(f.ctx, admin.ID, "Silne-haslo-2026"); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatal("konta administratora nie usuwa się z poziomu ustawień użytkownika")
+	}
+	st, err := f.admin.Stats(f.ctx)
+	if err != nil || st.Users != 1 || st.Admins != 1 || !st.DatabaseOK {
+		t.Fatalf("statystyki: %+v %v", st, err)
+	}
+	views, total, _ := f.admin.Users(f.ctx, repository.UserQuery{Search: "ala"})
+	if total != 1 || !views[0].User.Blocked {
+		t.Fatalf("lista kont: %+v", views)
 	}
 }
 

@@ -3,11 +3,154 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
 )
+
+// SystemInfo - stałe informacje o instancji (ustawiane w main).
+type SystemInfo struct {
+	Version     string
+	Database    string // postgres / sqlite / memory
+	EmailMode   string // simulator / smtp
+	StartedAt   time.Time
+	PingDB      func(ctx context.Context) error
+	RatesSource string
+}
+
+// AdminStats - pulpit administratora.
+type AdminStats struct {
+	Users, Admins, Subscriptions, Payments int
+	OpenTickets, InProgressTickets         int
+	DatabaseOK                             bool
+	RatesUpdatedAt                         time.Time
+	Worker                                 WorkerStatus
+	Info                                   SystemInfo
+}
+
+// UserView - konto widziane przez administratora (bez danych finansowych:
+// subskrypcje są prywatne, administrator widzi tylko ich liczbę).
+type UserView struct {
+	User          *domain.User
+	Subscriptions int
+	Tickets       int
+}
+
+// AdminService - UC "Przeglądaj konta użytkowników", moderacja kont
+// (blokada) i informacje o stanie systemu.
+type AdminService struct {
+	repos    repository.Repositories
+	sessions *SessionService
+	worker   *BillingWorker
+	rates    *CurrencyService
+	events   *EventLog
+	clock    Clock
+	info     SystemInfo
+}
+
+func NewAdminService(repos repository.Repositories, sessions *SessionService, worker *BillingWorker, rates *CurrencyService,
+	events *EventLog, clock Clock, info SystemInfo) *AdminService {
+	return &AdminService{repos: repos, sessions: sessions, worker: worker, rates: rates, events: events, clock: clock, info: info}
+}
+
+// Stats zbiera liczby do pulpitu administratora.
+func (s *AdminService) Stats(ctx context.Context) (*AdminStats, error) {
+	r := s.repos
+	st := &AdminStats{Info: s.info, Worker: s.worker.Status()}
+	var err error
+	if st.Users, err = r.Users.Count(ctx, domain.RoleUser); err != nil {
+		return nil, err
+	}
+	if st.Admins, err = r.Users.Count(ctx, domain.RoleAdmin); err != nil {
+		return nil, err
+	}
+	if st.Subscriptions, err = r.Subscriptions.Count(ctx); err != nil {
+		return nil, err
+	}
+	if st.Payments, err = r.Payments.Count(ctx); err != nil {
+		return nil, err
+	}
+	if st.OpenTickets, err = r.Tickets.CountByStatus(ctx, domain.TicketOpen); err != nil {
+		return nil, err
+	}
+	if st.InProgressTickets, err = r.Tickets.CountByStatus(ctx, domain.TicketInProgress); err != nil {
+		return nil, err
+	}
+	if st.RatesUpdatedAt, err = s.rates.LastUpdate(ctx); err != nil {
+		return nil, err
+	}
+	st.DatabaseOK = s.info.PingDB == nil || s.info.PingDB(ctx) == nil
+	return st, nil
+}
+
+// Users - lista kont z wyszukiwaniem po e-mailu.
+func (s *AdminService) Users(ctx context.Context, q repository.UserQuery) ([]UserView, int, error) {
+	q.Search = strings.TrimSpace(q.Search)
+	if q.Limit <= 0 || q.Limit > 100 {
+		q.Limit = 25
+	}
+	if q.Offset < 0 {
+		q.Offset = 0
+	}
+	users, total, err := s.repos.Users.List(ctx, q)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]UserView, 0, len(users))
+	for _, u := range users {
+		v := UserView{User: u}
+		if v.Subscriptions, err = s.repos.Subscriptions.CountByUser(ctx, u.ID); err != nil {
+			return nil, 0, err
+		}
+		tickets, err := s.repos.Tickets.ListByUser(ctx, u.ID)
+		if err != nil {
+			return nil, 0, err
+		}
+		v.Tickets = len(tickets)
+		out = append(out, v)
+	}
+	return out, total, nil
+}
+
+// SetBlocked blokuje / odblokowuje konto (moderacja). Zablokowany
+// użytkownik zostaje od razu wylogowany ze wszystkich urządzeń.
+func (s *AdminService) SetBlocked(ctx context.Context, actor, userID string, blocked bool) (*domain.User, error) {
+	u, err := s.repos.Users.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if blocked {
+		if err := u.Block(); err != nil {
+			return nil, err
+		}
+	} else {
+		u.Unblock()
+	}
+	if err := s.repos.Users.Update(ctx, u); err != nil {
+		return nil, err
+	}
+	if blocked {
+		if err := s.sessions.RevokeAll(ctx, u.ID, ""); err != nil {
+			return nil, err
+		}
+	}
+	verb := "odblokowano"
+	if blocked {
+		verb = "zablokowano"
+	}
+	s.events.Info(ctx, EventAdminAction, actor, "%s konto %s", verb, notify.MaskEmail(u.Email))
+	return u, nil
+}
+
+// RunWorker - ręczne rozliczenie na dziś (np. po awarii harmonogramu).
+func (s *AdminService) RunWorker(ctx context.Context, actor string) (WorkerReport, error) {
+	s.events.Info(ctx, EventAdminAction, actor, "ręczne uruchomienie Workera")
+	return s.worker.RunOnce(ctx, s.clock.Now())
+}
+
+// --- zgłoszenia ------------------------------------------------------------------
 
 // TicketView - zgłoszenie wraz z adresem autora (panel administratora).
 type TicketView struct {
