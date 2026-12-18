@@ -49,6 +49,7 @@ func newEnv(t *testing.T) *env {
 	notifs := service.NewNotificationService(repos.Subscriptions, repos.Users, repos.Notifications, outbox, events, clock)
 	types := service.NewPlanTypeService(repos.PlanTypes, clock)
 	worker := service.NewBillingWorker(repos, notifs, curr, sessions, events, clock, logger)
+	support := service.NewSupportService(repos.Tickets, repos.Users, notifs, events, clock)
 	if err := curr.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func newEnv(t *testing.T) *env {
 		Analytics:     service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, conv, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, conv, clock),
 		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, curr, conv, clock),
-		Notifications: notifs, Worker: worker, Events: events, EmailOutbox: outbox, Logger: logger,
+		Notifications: notifs, Support: support, Worker: worker, Events: events, EmailOutbox: outbox, Logger: logger,
 	}, Options{StaticDir: static, Version: "test"})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)

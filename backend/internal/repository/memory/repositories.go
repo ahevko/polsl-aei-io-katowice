@@ -19,6 +19,7 @@ var (
 	_ repository.NotificationRepository = (*NotificationRepository)(nil)
 	_ repository.CurrencyRepository     = (*CurrencyRepository)(nil)
 	_ repository.SessionRepository      = (*SessionRepository)(nil)
+	_ repository.TicketRepository       = (*TicketRepository)(nil)
 	_ repository.EventRepository        = (*EventRepository)(nil)
 )
 
@@ -707,6 +708,60 @@ func (r *SessionRepository) DeleteExpired(_ context.Context, now time.Time) (int
 }
 
 // --- zgłoszenia ----------------------------------------------------------------
+
+type TicketRepository struct{ s *Store }
+
+func (r *TicketRepository) Add(_ context.Context, t *domain.SupportTicket) error {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	r.s.tickets[t.ID] = *t
+	return nil
+}
+
+func (r *TicketRepository) GetByID(_ context.Context, id string) (*domain.SupportTicket, error) {
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	t, ok := r.s.tickets[id]
+	if !ok {
+		return nil, domain.ErrNotFound
+	}
+	return &t, nil
+}
+
+func (r *TicketRepository) list(match func(domain.SupportTicket) bool) []*domain.SupportTicket {
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	var out []*domain.SupportTicket
+	for _, id := range sortedKeys(r.s.tickets) {
+		if t := r.s.tickets[id]; match(t) {
+			out = append(out, &t)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out
+}
+
+func (r *TicketRepository) ListByUser(_ context.Context, userID string) ([]*domain.SupportTicket, error) {
+	return r.list(func(t domain.SupportTicket) bool { return t.UserID == userID }), nil
+}
+
+func (r *TicketRepository) List(_ context.Context, status domain.TicketStatus) ([]*domain.SupportTicket, error) {
+	return r.list(func(t domain.SupportTicket) bool { return status == "" || t.Status == status }), nil
+}
+
+func (r *TicketRepository) Update(_ context.Context, t *domain.SupportTicket) error {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	if _, ok := r.s.tickets[t.ID]; !ok {
+		return domain.ErrNotFound
+	}
+	r.s.tickets[t.ID] = *t
+	return nil
+}
+
+func (r *TicketRepository) CountByStatus(_ context.Context, status domain.TicketStatus) (int, error) {
+	return len(r.list(func(t domain.SupportTicket) bool { return status == "" || t.Status == status })), nil
+}
 
 // --- dziennik systemowy --------------------------------------------------------
 

@@ -16,6 +16,7 @@ var (
 	_ repository.NotificationRepository = (*NotificationRepository)(nil)
 	_ repository.CurrencyRepository     = (*CurrencyRepository)(nil)
 	_ repository.SessionRepository      = (*SessionRepository)(nil)
+	_ repository.TicketRepository       = (*TicketRepository)(nil)
 	_ repository.EventRepository        = (*EventRepository)(nil)
 )
 
@@ -431,6 +432,76 @@ func (r *SessionRepository) DeleteExpired(ctx context.Context, now time.Time) (i
 }
 
 // --- zgłoszenia ----------------------------------------------------------------
+
+// TicketRepository - zgłoszenia użytkowników (tabela tickets).
+type TicketRepository struct{ d *DB }
+
+const ticketCols = "id, user_id, category, subject, message, status, admin_reply, replied_at, created_at, updated_at"
+
+func scanTicket(row scanner) (*domain.SupportTicket, error) {
+	var (
+		t                         domain.SupportTicket
+		cat, status               string
+		replied, created, updated timeVal
+	)
+	if err := row.Scan(&t.ID, &t.UserID, &cat, &t.Subject, &t.Message, &status, &t.AdminReply, &replied, &created, &updated); err != nil {
+		return nil, notFound(err)
+	}
+	t.Category, t.Status = domain.TicketCategory(cat), domain.TicketStatus(status)
+	t.RepliedAt, t.CreatedAt, t.UpdatedAt = replied.ptr(), created.T, updated.T
+	return &t, nil
+}
+
+func (r *TicketRepository) listWhere(ctx context.Context, where string, args ...any) ([]*domain.SupportTicket, error) {
+	rows, err := r.d.query(ctx, r.d.sql, "SELECT "+ticketCols+" FROM tickets WHERE "+where+" ORDER BY created_at DESC", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*domain.SupportTicket
+	for rows.Next() {
+		t, err := scanTicket(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (r *TicketRepository) Add(ctx context.Context, t *domain.SupportTicket) error {
+	_, err := r.d.exec(ctx, r.d.sql, "INSERT INTO tickets ("+ticketCols+") VALUES (?,?,?,?,?,?,?,?,?,?)",
+		t.ID, t.UserID, string(t.Category), t.Subject, t.Message, string(t.Status), t.AdminReply,
+		r.d.nts(t.RepliedAt), r.d.ts(t.CreatedAt), r.d.ts(t.UpdatedAt))
+	return err
+}
+
+func (r *TicketRepository) GetByID(ctx context.Context, id string) (*domain.SupportTicket, error) {
+	return scanTicket(r.d.queryRow(ctx, r.d.sql, "SELECT "+ticketCols+" FROM tickets WHERE id = ?", id))
+}
+
+func (r *TicketRepository) ListByUser(ctx context.Context, userID string) ([]*domain.SupportTicket, error) {
+	return r.listWhere(ctx, "user_id = ?", userID)
+}
+
+func (r *TicketRepository) List(ctx context.Context, status domain.TicketStatus) ([]*domain.SupportTicket, error) {
+	if status == "" {
+		return r.listWhere(ctx, "1=1")
+	}
+	return r.listWhere(ctx, "status = ?", string(status))
+}
+
+func (r *TicketRepository) Update(ctx context.Context, t *domain.SupportTicket) error {
+	return mustAffect(r.d.exec(ctx, r.d.sql, "UPDATE tickets SET status = ?, admin_reply = ?, replied_at = ?, updated_at = ? WHERE id = ?",
+		string(t.Status), t.AdminReply, r.d.nts(t.RepliedAt), r.d.ts(t.UpdatedAt), t.ID))
+}
+
+func (r *TicketRepository) CountByStatus(ctx context.Context, status domain.TicketStatus) (int, error) {
+	if status == "" {
+		return r.d.count(ctx, "SELECT COUNT(*) FROM tickets")
+	}
+	return r.d.count(ctx, "SELECT COUNT(*) FROM tickets WHERE status = ?", string(status))
+}
 
 // --- dziennik systemowy --------------------------------------------------------
 

@@ -28,6 +28,7 @@ type Dependencies struct {
 	Reports       *service.ReportService
 	History       *service.PaymentHistoryService
 	Notifications *service.NotificationService
+	Support       *service.SupportService
 	Worker        *service.BillingWorker
 	Events        *service.EventLog
 	EmailOutbox   *notify.EmailSimulator // nil przy prawdziwym SMTP
@@ -60,6 +61,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	an := &AnalyticsHandler{analytics: d.Analytics, reports: d.Reports}
 	pay := &PaymentHandler{history: d.History}
 	notif := &NotificationHandler{notifications: d.Notifications}
+	sup := &SupportHandler{support: d.Support}
 	dev := &DevHandler{worker: d.Worker, outbox: d.EmailOutbox}
 
 	mux := http.NewServeMux()
@@ -120,11 +122,13 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("PUT /api/payments/{id}", user(pay.Update))
 	mux.HandleFunc("DELETE /api/payments/{id}", user(pay.Delete))
 
-	// Powiadomienia w aplikacji
+	// Powiadomienia w aplikacji i zgłoszenia
 	mux.HandleFunc("GET /api/notifications", user(notif.List))
 	mux.HandleFunc("GET /api/notifications/unread-count", user(notif.UnreadCount))
 	mux.HandleFunc("POST /api/notifications/read-all", user(notif.MarkAllRead))
 	mux.HandleFunc("POST /api/notifications/{id}/read", user(notif.MarkRead))
+	mux.HandleFunc("GET /api/support/tickets", user(sup.Mine))
+	mux.HandleFunc("POST /api/support/tickets", user(sup.Create))
 
 	// Narzędzia na czas prac nad prototypem (Worker na żądanie, symulator e-mail)
 	mux.HandleFunc("POST /api/dev/worker/run", user(dev.RunWorker))

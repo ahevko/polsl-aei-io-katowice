@@ -281,8 +281,29 @@ func Run(t *testing.T, newRepos func(t *testing.T) repository.Repositories) {
 		}
 	})
 
-	t.Run("events", func(t *testing.T) {
+	t.Run("tickets_and_events", func(t *testing.T) {
 		r := newRepos(t)
+		u, _ := seed(t, ctx, r)
+		tk, err := domain.NewSupportTicket(u.ID, domain.TicketBug, "Wykres", "Wykres kołowy się nie ładuje", now)
+		must(t, err)
+		must(t, r.Tickets.Add(ctx, tk))
+		if _, err := tk.Answer(domain.TicketResolved, "Naprawione, dzięki!", now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		must(t, r.Tickets.Update(ctx, tk))
+		got, _ := r.Tickets.GetByID(ctx, tk.ID)
+		if got.Status != domain.TicketResolved || got.RepliedAt == nil || got.AdminReply == "" {
+			t.Fatalf("zgłoszenie: %+v", got)
+		}
+		if l, _ := r.Tickets.List(ctx, domain.TicketOpen); len(l) != 0 {
+			t.Fatal("filtr statusu")
+		}
+		if l, _ := r.Tickets.ListByUser(ctx, u.ID); len(l) != 1 {
+			t.Fatal("ListByUser")
+		}
+		if n, _ := r.Tickets.CountByStatus(ctx, ""); n != 1 {
+			t.Fatal("CountByStatus")
+		}
 		for i, lvl := range []domain.EventLevel{domain.LevelInfo, domain.LevelWarn, domain.LevelError} {
 			must(t, r.Events.Add(ctx, &domain.SystemEvent{ID: domain.NewID(), At: now.Add(time.Duration(i) * time.Hour), Level: lvl, Kind: "test", Message: "m"}))
 		}

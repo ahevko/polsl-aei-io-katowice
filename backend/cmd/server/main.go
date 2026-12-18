@@ -71,6 +71,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, repos.Users, planTypes, currencies,
 		notifications, clock)
 	worker := service.NewBillingWorker(repos, notifications, currencies, sessions, events, clock, logger)
+	support := service.NewSupportService(repos.Tickets, repos.Users, notifications, events, clock)
 
 	if err := currencies.EnsureDefaults(ctx); err != nil {
 		return err
@@ -94,7 +95,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		Currencies: currencies, Analytics: service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, converter, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, converter, clock),
 		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, currencies, converter, clock),
-		Notifications: notifications, Worker: worker, Events: events, EmailOutbox: outbox, Logger: logger,
+		Notifications: notifications, Support: support, Worker: worker, Events: events, EmailOutbox: outbox, Logger: logger,
 	}, api.Options{StaticDir: staticPath, CORSOrigin: cfg.DevCORS, SecureCookies: cfg.SecureCookies,
 		TrustProxy: cfg.TrustProxy, Version: Version})
 

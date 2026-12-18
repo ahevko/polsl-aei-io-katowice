@@ -107,3 +107,22 @@ func TestCurrencyRate(t *testing.T) {
 		t.Fatal("kurs PLN zawsze 1")
 	}
 }
+
+func TestTicket(t *testing.T) {
+	now := time.Now()
+	if _, err := NewSupportTicket("u", TicketBug, "ab", "za krótki", now); !errors.Is(err, ErrValidation) {
+		t.Fatal("walidacja tematu")
+	}
+	tk, err := NewSupportTicket("u", TicketQuestion, "Jak dodać walutę?", "Chcę dodać subskrypcję w GBP.", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replied, _ := tk.Answer(TicketResolved, "Dodaliśmy GBP do słownika walut.", now)
+	again, _ := tk.Answer(TicketResolved, "Dodaliśmy GBP do słownika walut.", now)
+	if !replied || again || tk.Status != TicketResolved {
+		t.Fatal("odpowiedź na zgłoszenie")
+	}
+	if _, err := ParseTicketStatus("closed"); err == nil {
+		t.Fatal("nieznany status")
+	}
+}

@@ -23,11 +23,12 @@ type AccountSettings struct {
 
 // AccountExport - komplet danych użytkownika (prawo dostępu do danych, RODO).
 type AccountExport struct {
-	ExportedAt    time.Time              `json:"exportedAt"`
-	User          *domain.User           `json:"user"`
-	Subscriptions []*domain.Subscription `json:"subscriptions"`
-	Payments      []*domain.Payment      `json:"payments"`
-	Notifications []*domain.Notification `json:"notifications"`
+	ExportedAt    time.Time               `json:"exportedAt"`
+	User          *domain.User            `json:"user"`
+	Subscriptions []*domain.Subscription  `json:"subscriptions"`
+	Payments      []*domain.Payment       `json:"payments"`
+	Notifications []*domain.Notification  `json:"notifications"`
+	Tickets       []*domain.SupportTicket `json:"supportTickets"`
 }
 
 // AccountService - UC z diagramu "Uwierzytelnianie i konto użytkownika":
@@ -225,6 +226,9 @@ func (s *AccountService) Export(ctx context.Context, userID string) (*AccountExp
 		return nil, err
 	}
 	if out.Notifications, err = s.repos.Notifications.ListByUser(ctx, userID, repository.NotificationQuery{Limit: 10_000}); err != nil {
+		return nil, err
+	}
+	if out.Tickets, err = s.repos.Tickets.ListByUser(ctx, userID); err != nil {
 		return nil, err
 	}
 	return out, nil

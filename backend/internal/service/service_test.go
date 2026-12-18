@@ -50,6 +50,7 @@ type fixture struct {
 	notifs   *NotificationService
 	types    *PlanTypeService
 	worker   *BillingWorker
+	support  *SupportService
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -75,6 +76,7 @@ func newFixture(t *testing.T) *fixture {
 	f.report = NewReportService(f.repos.Subscriptions, f.repos.Payments, f.repos.Users, f.repos.Categories, conv, f.clock)
 	f.history = NewPaymentHistoryService(f.repos.Payments, f.repos.Subscriptions, f.repos.Users, f.curr, conv, f.clock)
 	f.worker = NewBillingWorker(f.repos, f.notifs, f.curr, f.sessions, f.events, f.clock, logger)
+	f.support = NewSupportService(f.repos.Tickets, f.repos.Users, f.notifs, f.events, f.clock)
 	f.must(f.curr.EnsureDefaults(f.ctx))
 	f.must(f.cats.EnsureDefaults(f.ctx))
 	return f
@@ -472,3 +474,27 @@ func TestReport(t *testing.T) {
 }
 
 // --- administracja -------------------------------------------------------------------
+
+func TestSupport(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	tk, err := f.support.Create(f.ctx, u, "bug", "Wykres się nie ładuje", "Po zmianie okresu wykres kołowy jest pusty.")
+	f.must(err)
+	list, _ := f.support.List(f.ctx, "OPEN")
+	if len(list) != 1 || list[0].UserEmail != u.Email {
+		t.Fatalf("lista zgłoszeń: %+v", list)
+	}
+	_, err = f.support.Answer(f.ctx, "admin", tk.ID, "RESOLVED", "Poprawione w wersji 1.0.1, dzięki!")
+	f.must(err)
+	inbox, unread, _ := f.notifs.Inbox(f.ctx, u.ID, repository.NotificationQuery{})
+	if unread != 1 || inbox[0].Kind != domain.KindSupport || len(f.email.Outbox()) != 1 {
+		t.Fatalf("powiadomienie o odpowiedzi: %+v", inbox)
+	}
+	mine, _ := f.support.Mine(f.ctx, u.ID)
+	if mine[0].Status != domain.TicketResolved {
+		t.Fatal("status")
+	}
+	if _, err := f.support.List(f.ctx, "zly"); reason(err) != "ticket_status_invalid" {
+		t.Fatal("zły status")
+	}
+}

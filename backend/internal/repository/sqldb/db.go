@@ -103,6 +103,7 @@ func (d *DB) Repositories() repository.Repositories {
 		Notifications: &NotificationRepository{d},
 		Currencies:    &CurrencyRepository{d},
 		Sessions:      &SessionRepository{d},
+		Tickets:       &TicketRepository{d},
 		Events:        &EventRepository{d},
 		Close:         d.Close,
 	}

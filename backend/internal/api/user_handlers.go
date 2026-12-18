@@ -383,3 +383,37 @@ func (h *NotificationHandler) MarkAllRead(w http.ResponseWriter, r *http.Request
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// --- zgłoszenia do administratora --------------------------------------------------------
+
+// SupportHandler - użytkownik zgłasza problem / pytanie.
+type SupportHandler struct {
+	support *service.SupportService
+}
+
+func (h *SupportHandler) Mine(w http.ResponseWriter, r *http.Request) {
+	list, err := h.support.Mine(r.Context(), currentUser(r).ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]ticketDTO, 0, len(list))
+	for _, t := range list {
+		out = append(out, toTicketDTO(t))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *SupportHandler) Create(w http.ResponseWriter, r *http.Request) {
+	var req ticketRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	t, err := h.support.Create(r.Context(), currentUser(r), req.Category, req.Subject, req.Message)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toTicketDTO(t))
+}

@@ -124,6 +124,17 @@ type notificationSettingsDTO struct {
 	Push       bool  `json:"push"`
 }
 
+type ticketRequest struct {
+	Category string `json:"category"`
+	Subject  string `json:"subject"`
+	Message  string `json:"message"`
+}
+
+type ticketAnswerRequest struct {
+	Status string `json:"status"`
+	Reply  string `json:"reply"`
+}
+
 type categoryRequest struct {
 	Name         string            `json:"name"`
 	Translations map[string]string `json:"translations"`
@@ -435,6 +446,24 @@ type sessionDTO struct {
 	UserAgent  string    `json:"userAgent"`
 	IP         string    `json:"ip"`
 	Current    bool      `json:"current"`
+}
+
+type ticketDTO struct {
+	ID         string     `json:"id"`
+	Category   string     `json:"category"`
+	Subject    string     `json:"subject"`
+	Message    string     `json:"message"`
+	Status     string     `json:"status"`
+	AdminReply string     `json:"adminReply"`
+	RepliedAt  *time.Time `json:"repliedAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	UserEmail  string     `json:"userEmail,omitempty"`
+}
+
+func toTicketDTO(t *domain.SupportTicket) ticketDTO {
+	return ticketDTO{ID: t.ID, Category: string(t.Category), Subject: t.Subject, Message: t.Message, Status: string(t.Status),
+		AdminReply: t.AdminReply, RepliedAt: t.RepliedAt, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt}
 }
 
 // --- panel administratora --------------------------------------------------------------

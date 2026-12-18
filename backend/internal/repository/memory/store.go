@@ -24,6 +24,7 @@ type Store struct {
 	notifications map[string]domain.Notification
 	currencies    map[domain.Currency]domain.CurrencyRate
 	sessions      map[string]domain.Session
+	tickets       map[string]domain.SupportTicket
 	events        []domain.SystemEvent
 }
 
@@ -39,6 +40,7 @@ func NewStore() *Store {
 		notifications: map[string]domain.Notification{},
 		currencies:    map[domain.Currency]domain.CurrencyRate{},
 		sessions:      map[string]domain.Session{},
+		tickets:       map[string]domain.SupportTicket{},
 	}
 }
 
@@ -55,6 +57,7 @@ func New() repository.Repositories {
 		Notifications: &NotificationRepository{s},
 		Currencies:    &CurrencyRepository{s},
 		Sessions:      &SessionRepository{s},
+		Tickets:       &TicketRepository{s},
 		Events:        &EventRepository{s},
 		Close:         func() error { return nil },
 	}

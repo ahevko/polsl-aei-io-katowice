@@ -152,6 +152,16 @@ type SessionRepository interface {
 	DeleteExpired(ctx context.Context, now time.Time) (int, error)
 }
 
+// TicketRepository - zgłoszenia do administratora.
+type TicketRepository interface {
+	Add(ctx context.Context, t *domain.SupportTicket) error
+	GetByID(ctx context.Context, id string) (*domain.SupportTicket, error)
+	ListByUser(ctx context.Context, userID string) ([]*domain.SupportTicket, error)
+	List(ctx context.Context, status domain.TicketStatus) ([]*domain.SupportTicket, error)
+	Update(ctx context.Context, t *domain.SupportTicket) error
+	CountByStatus(ctx context.Context, status domain.TicketStatus) (int, error)
+}
+
 // EventRepository - dziennik systemowy.
 type EventRepository interface {
 	Add(ctx context.Context, e *domain.SystemEvent) error
@@ -171,6 +181,7 @@ type Repositories struct {
 	Notifications NotificationRepository
 	Currencies    CurrencyRepository
 	Sessions      SessionRepository
+	Tickets       TicketRepository
 	Events        EventRepository
 	Close         func() error
 }

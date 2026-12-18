@@ -170,6 +170,20 @@ var sqliteMigrations = []string{
 		PRIMARY KEY (entry_id, plan_id, currency),
 		FOREIGN KEY (entry_id, plan_id) REFERENCES catalog_plans(entry_id, id) ON DELETE CASCADE
 	)`,
+	// 2: zgłoszenia do pomocy (wersja końcowa)
+	`CREATE TABLE tickets (
+		id          TEXT PRIMARY KEY,
+		user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		category    TEXT NOT NULL,
+		subject     TEXT NOT NULL,
+		message     TEXT NOT NULL,
+		status      TEXT NOT NULL,
+		admin_reply TEXT NOT NULL DEFAULT '',
+		replied_at  TEXT,
+		created_at  TEXT NOT NULL,
+		updated_at  TEXT NOT NULL
+	);
+	CREATE INDEX idx_tickets_status ON tickets(status, created_at)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {
