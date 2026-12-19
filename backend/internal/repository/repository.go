@@ -1,9 +1,8 @@
 // Package repository definiuje kontrakty warstwy dostępu do danych
 // (wzorzec REPOZYTORIUM). Warstwa logiki biznesowej zależy wyłącznie od tych
 // interfejsów, a nie od konkretnej technologii składowania danych.
-// Implementacje:
-//   - sqldb  - relacyjna baza danych: PostgreSQL (domyślnie) albo SQLite,
-//   - memory - dane w pamięci (testy jednostkowe, szybkie uruchomienie demo).
+// Implementacja: sqldb - relacyjna baza danych SQLite (w etapie 5 dojdzie
+// PostgreSQL - ten sam kod, inny dialekt).
 package repository
 
 import (
@@ -107,7 +106,7 @@ type PaymentRepository interface {
 	Update(ctx context.Context, p *domain.Payment) error
 	Delete(ctx context.Context, id string) error
 	// Exists - czy subskrypcja ma już wpis z daną datą (bez duplikatów
-	// przy uzupełnianiu historii i imporcie CSV).
+	// przy uzupełnianiu historii i ponownym przebiegu Workera).
 	Exists(ctx context.Context, subscriptionID string, date time.Time) (bool, error)
 	DeleteBySubscription(ctx context.Context, subscriptionID string) error
 	DeleteByUser(ctx context.Context, userID string) error

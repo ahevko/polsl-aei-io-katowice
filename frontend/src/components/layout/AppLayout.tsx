@@ -47,6 +47,21 @@ export const ADMIN_NAV: NavItem[] = [
 
 export const ADMIN_NAV_BOTTOM: NavItem[] = [{ to: '/admin/account', label: 'nav.admin.account', icon: 'key' }]
 
+// ten sam próg co w layout.css - poniżej menu boczne jest wysuwaną szufladą
+const DRAWER_QUERY = '(max-width: 900px)'
+
+function useMediaQuery(query: string): boolean {
+  const [match, setMatch] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(query)
+    const onChange = () => setMatch(mq.matches)
+    onChange()
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [query])
+  return match
+}
+
 function isActive(item: NavItem, path: string) {
   return item.exact ? path === item.to : path === item.to || path.startsWith(item.to + '/')
 }
@@ -56,6 +71,7 @@ export function AppLayout({ children, variant }: { children: ReactNode; variant:
   const { path } = useRouter()
   const { user, api } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
+  const drawer = useMediaQuery(DRAWER_QUERY)
   const [unread, setUnread] = useState(0)
   const [openTickets, setOpenTickets] = useState(0)
 
@@ -101,7 +117,8 @@ export function AppLayout({ children, variant }: { children: ReactNode; variant:
       <a className="skip-link" href="#main">
         {t('common.skipToContent')}
       </a>
-      <aside className="sidebar" aria-label={t('nav.main')}>
+      {/* zamknięta szuflada (telefon) jest poza ekranem - inert wyłącza ją z Tab i czytników */}
+      <aside className="sidebar" aria-label={t('nav.main')} inert={drawer && !menuOpen}>
         <div className="sidebar-head">
           <Link to={variant === 'user' ? '/panel' : '/admin'} className="brand">
             <Logo />

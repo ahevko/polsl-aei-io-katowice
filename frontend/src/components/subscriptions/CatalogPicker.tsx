@@ -70,7 +70,7 @@ export function CatalogPicker(props: {
           )}
           <div className="template-grid">
             {list.map((e) => (
-              <button key={e.id} type="button" className="template" onClick={() => (e.plans.length > 0 ? setOpen(e) : props.onPick(e, null))}>
+              <button key={e.id} type="button" className="template" title={e.name} onClick={() => (e.plans.length > 0 ? setOpen(e) : props.onPick(e, null))}>
                 <ServiceAvatar name={e.name} size={28} />
                 <span>{e.name}</span>
               </button>

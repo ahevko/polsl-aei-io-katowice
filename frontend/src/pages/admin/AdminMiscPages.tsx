@@ -90,14 +90,12 @@ export function AdminEmailPage() {
   const { t, dateTime } = i18n
   const { api } = useAuth()
   useDocumentTitle(t('nav.admin.email'))
-  const stats = useResource(() => api.admin.stats(), [api])
   const outbox = useResource(() => api.admin.outbox(), [api])
-  const smtp = stats.data?.emailMode === 'smtp'
   return (
     <>
       <PageHeader
         title={t('nav.admin.email')}
-        lead={smtp ? t('admin.email.smtpLead') : t('admin.email.lead')}
+        lead={t('admin.email.lead')}
         actions={
           <button type="button" className="btn" onClick={() => void outbox.reload()}>
             <Icon name="refresh" /> {t('admin.logs.refresh')}
@@ -110,7 +108,7 @@ export function AdminEmailPage() {
         <Spinner />
       ) : outbox.data.length === 0 ? (
         <div className="panel">
-          <EmptyState icon="mail" title={smtp ? t('admin.email.smtp') : t('admin.email.none')} />
+          <EmptyState icon="mail" title={t('admin.email.none')} />
         </div>
       ) : (
         <ul className="mail-list">

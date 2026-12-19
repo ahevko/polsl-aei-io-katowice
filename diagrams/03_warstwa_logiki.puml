@@ -3,157 +3,103 @@ skinparam classAttributeIconSize 0
 skinparam packageStyle rectangle
 skinparam shadowing false
 hide empty members
+left to right direction
 
-package "Warstwa logiki biznesowej" #FFFFFF {
-  package "internal/service" #FBEFC4 {
-    class "AuthService" as AuthService <<Service Layer>> {
-      -users: UserRepository
-      -hasher: PasswordHasher
-      -sessions: *SessionStore
-      -clock: Clock
-      +Register(email, password: string): (*User, error)
-      +Login(email, password: string): (string, *User, error)
-      +Logout(token: string)
-      +Authenticate(token: string): (*User, error)
-      +SetBaseCurrency(userID: string, c: Currency): (*User, error)
-    }
-    class "SubscriptionService" as SubscriptionService <<Service Layer>> {
-      -subs: SubscriptionRepository
-      -categories: CategoryRepository
-      -payments: PaymentRepository
-      -clock: Clock
-      +List(userID: string): ([]*Subscription, error)
-      +Get(userID, id: string): (*Subscription, error)
-      +Create(userID: string, in: SubscriptionInput): (*Subscription, error)
-      +Update(userID, id: string, in: SubscriptionInput): (*Subscription, error)
-      +Delete(userID, id: string): error
-      +Pause(userID, id: string): (*Subscription, error)
-      +Resume(userID, id: string, next: time.Time): (*Subscription, error)
-      -parse(in: SubscriptionInput): (Money, BillingCycle, error)
-    }
-    class "SubscriptionInput" as SubscriptionInput {
-      +Name: string
-      +Amount: float64
-      +Currency: string
-      +Cycle: string
-      +NextPaymentDate: time.Time
-      +CategoryIDs: []string
-    }
-    class "CategoryService" as CategoryService <<Service Layer>> {
-      -categories: CategoryRepository
-      +List(): ([]Category, error)
-      +EnsureDefaults(): error
-    }
-    class "AnalyticsService" as AnalyticsService <<Service Layer>> {
-      -subs: SubscriptionRepository
-      -users: UserRepository
-      -categories: CategoryRepository
-      -converter: *CurrencyConverter
-      +Summary(userID: string): (*CostSummary, error)
-    }
-    class "CostSummary" as CostSummary {
-      +BaseCurrency: Currency
-      +MonthlyTotal: Money
-      +YearlyTotal: Money
-      +ActiveSubscriptions: int
-      +PausedSubscriptions: int
-      +ByCategory: []CategoryCost
-    }
-    class "CategoryCost" as CategoryCost {
-      +CategoryID: string
-      +CategoryName: string
-      +Monthly: Money
-    }
-    class "PaymentHistoryService" as PaymentHistoryService <<Service Layer>> {
-      -payments: PaymentRepository
-      -users: UserRepository
-      -converter: *CurrencyConverter
-      +History(userID: string): ([]PaymentEntry, Currency, error)
-      +UpdatePayment(userID, id: string, amount: float64, date: time.Time): (*Payment, error)
-      +ExportCSV(userID: string, w: io.Writer): error
-    }
-    class "PaymentEntry" as PaymentEntry {
-      +Payment: *Payment
-      +Converted: Money
-    }
-    class "CurrencyConverter" as CurrencyConverter {
-      -rates: RateProvider
-      +Convert(m: Money, to: Currency): (Money, error)
-    }
-    class "NotificationService" as NotificationService <<Service Layer>> {
-      -subs: SubscriptionRepository
-      -users: UserRepository
-      -notifications: NotificationRepository
-      -notifier: Notifier
-      -reminderDays: []int
-      -clock: Clock
-      +SendReminders(today: time.Time): (int, error)
-    }
-    class "BillingWorker" as BillingWorker <<Worker (proces w tle)>> {
-      -subs: SubscriptionRepository
-      -payments: PaymentRepository
-      -notifications: *NotificationService
-      -clock: Clock
-      -logger: *log.Logger
-      +RunOnce(day: time.Time): (WorkerReport, error)
-      +Start(interval: time.Duration)
-    }
-    class "WorkerReport" as WorkerReport {
-      +Day: time.Time
-      +PaymentsRecorded: int
-      +RemindersSent: int
-    }
-    interface "Clock" as Clock {
-      +Now(): time.Time
-    }
-    class "SystemClock" as SystemClock {
-      +Now(): time.Time
-    }
-    class "FixedClock" as FixedClock {
-      +T: time.Time
-      +Now(): time.Time
-    }
+package "internal/service  (serwisy przypadków użycia)" #FFF6D6 {
+  class "AuthService" as AuthService {
+    +Register(ctx, email, password, language: string, info: ClientInfo): (*domain.User, error)
+    +Login(ctx, email, password: string, remember: bool, info: ClientInfo): (*LoginResult, error)
+    +Logout(ctx, token: string): error
+    +Authenticate(ctx, token: string): (*domain.User, *domain.Session, error)
   }
-  package "internal/security" #FBEFC4 {
-    interface "PasswordHasher" as PasswordHasher {
-      +Hash(password: string): (string, error)
-      +Verify(password, encoded: string): bool
-    }
-    class "PBKDF2Hasher" as PBKDF2Hasher {
-      +Iterations: int
-      +SaltLen: int
-      +KeyLen: int
-      +Hash(password: string): (string, error)
-      +Verify(password, encoded: string): bool
-    }
-    class "SessionStore" as SessionStore {
-      -mu: sync.Mutex
-      -sessions: map[string]session
-      -ttl: time.Duration
-      +Issue(userID: string): (string, error)
-      +Resolve(token: string): (string, bool)
-      +Revoke(token: string)
-    }
-    class "session" as session {
-      -userID: string
-      -expires: time.Time
-    }
+  class "AccountService" as AccountService {
+    +UpdateSettings(ctx, userID: string, in: AccountSettings): (*domain.User, error)
+    +ChangePassword(ctx, userID, currentSessionID, current, newPassword: string): error
+    +ResetPassword(ctx, email, code, newPassword: string): error
+    +DeleteAccount(ctx, userID, password: string): error
+  }
+  class "SessionService" as SessionService {
+    +Create(ctx, userID: string, remember: bool, info: ClientInfo): (string, *domain.Session, error)
+    +Resolve(ctx, token: string): (*domain.Session, error)
+    +Revoke(ctx, token: string): error
+  }
+  class "SubscriptionService" as SubscriptionService {
+    +List(ctx, userID: string): ([]*domain.Subscription, error)
+    +Create(ctx, userID: string, in: SubscriptionInput): (*SaveResult, error)
+    +Update(ctx, userID, id: string, in: SubscriptionInput): (*SaveResult, error)
+    +Delete(ctx, userID, id: string): error
+    +Pause(ctx, userID, id: string): (*domain.Subscription, error)
+    +Respond(ctx, userID, id: string, accept: bool, categoryIDs: []string): (*domain.Subscription, error)
+  }
+  class "CategoryService" as CategoryService {
+    +List(ctx, userID: string): ([]domain.Category, error)
+    +CreateOwn(ctx, userID: string, in: CategoryInput): (*domain.Category, error)
+    +DeleteOwn(ctx, userID, id: string): (int, error)
+  }
+  class "PlanTypeService" as PlanTypeService {
+    +List(ctx, userID: string): ([]PlanTypeUsage, error)
+    +Resolve(ctx, userID, name: string): (string, error)
+  }
+  class "CatalogService" as CatalogService {
+    +List(ctx): ([]*domain.CatalogEntry, error)
+    +Save(ctx, actor: string, in: CatalogInput): (*domain.CatalogEntry, error)
+    +Reference(ctx, refresh: bool): (*ReferenceView, error)
+    +AcceptReference(ctx, actor, entryID, planID: string, cur: domain.Currency): (*domain.CatalogEntry, error)
+  }
+  class "AnalyticsService" as AnalyticsService {
+    +Summary(ctx, userID: string, opt: AnalyticsOptions): (*CostSummary, error)
+    +Upcoming(ctx, userID: string, opt: AnalyticsOptions, from, to: time.Time): ([]Occurrence, domain.Currency, error)
+  }
+  class "ReportService" as ReportService {
+    +Report(ctx, userID: string, opt: AnalyticsOptions, from, to: time.Time): (*PeriodReport, error)
+  }
+  class "PaymentHistoryService" as PaymentHistoryService {
+    +History(ctx, userID: string, q: repository.PaymentQuery): ([]PaymentEntry, *domain.User, error)
+    +UpdatePayment(ctx, userID, id: string, amount: float64, date: time.Time): (*PaymentEntry, error)
+    +ExportCSV(ctx, userID: string, q: repository.PaymentQuery, w: io.Writer): error
+  }
+  class "CurrencyService" as CurrencyService {
+    +List(ctx): ([]domain.CurrencyRate, error)
+    +Update(ctx, actor: string, code: domain.Currency, rate: *float64, active: *bool): (*domain.CurrencyRate, error)
+    +Refresh(ctx, actor: string): (*RatesUpdate, error)
+  }
+  class "CurrencyConverter" as CurrencyConverter {
+    +Convert(ctx, m: domain.Money, to: domain.Currency): (domain.Money, error)
+  }
+  class "NotificationService" as NotificationService {
+    +SendReminders(ctx, today: time.Time): (int, error)
+    +NotifyAbout(ctx, u: *domain.User, subscriptionID: string, kind: domain.NotificationKind, title, body: string, email: bool): error
+    +Inbox(ctx, userID: string, q: repository.NotificationQuery): ([]*domain.Notification, int, error)
+  }
+  class "BillingWorker" as BillingWorker {
+    +RunOnce(ctx, day: time.Time): (WorkerReport, error)
+    +Start(ctx, interval: time.Duration)
+  }
+  class "SupportService" as SupportService {
+    +Create(ctx, u: *domain.User, cat, subject, message: string): (*domain.SupportTicket, error)
+    +Answer(ctx, actor, id, status, reply: string): (*domain.SupportTicket, error)
+  }
+  class "AdminService" as AdminService {
+    +Stats(ctx): (*AdminStats, error)
+    +Users(ctx, q: repository.UserQuery): ([]UserView, int, error)
+    +SetBlocked(ctx, actor, userID: string, blocked: bool): (*domain.User, error)
+  }
+  interface "Clock" as Clock {
+    +Now(): time.Time
   }
 }
 
-SystemClock ..|> Clock
-FixedClock ..|> Clock
-PBKDF2Hasher ..|> PasswordHasher
-SessionStore *-- "0..*" session : sessions
-AuthService --> "1" PasswordHasher : hasher
-AuthService --> "1" SessionStore : sessions
-SubscriptionService ..> SubscriptionInput : «use»
-AnalyticsService o-- "1" CurrencyConverter : converter
-PaymentHistoryService o-- "1" CurrencyConverter : converter
-AnalyticsService ..> CostSummary : «create»
-CostSummary *-- "0..*" CategoryCost : ByCategory
-PaymentHistoryService ..> PaymentEntry : «create»
-BillingWorker o-- "1" NotificationService : notifications
-BillingWorker ..> WorkerReport : «create»
-BillingWorker --> "1" Clock : clock
+AuthService --> SessionService
+AccountService --> SessionService
+SubscriptionService --> PlanTypeService
+SubscriptionService --> CurrencyService
+SubscriptionService --> NotificationService : powiadomienia o współdzieleniu
+AnalyticsService --> CurrencyConverter
+ReportService --> CurrencyConverter
+PaymentHistoryService --> CurrencyConverter
+BillingWorker --> NotificationService
+BillingWorker --> CurrencyService
+SupportService --> NotificationService
+AdminService --> BillingWorker
+
 @enduml

@@ -83,7 +83,11 @@ export function SubscriptionsPage() {
     <>
       <PageHeader
         title={t('nav.subscriptions')}
-        lead={t('subs.lead')}
+        lead={
+          <>
+            {t('subs.lead')} <span className="kbd-hint">{t('subs.searchHint')}</span>
+          </>
+        }
         actions={
           <Link to="/panel/subscriptions/new" className="btn btn-primary">
             <Icon name="plus" /> {t('subs.add')}
@@ -96,7 +100,9 @@ export function SubscriptionsPage() {
           <Icon name="search" size={16} />
           <span className="sr-only">{t('subs.filters.search')}</span>
           <input ref={searchRef} type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('subs.filters.searchPlaceholder')} maxLength={100} />
-          <kbd aria-hidden="true">/</kbd>
+          <kbd className="kbd-hint" aria-hidden="true">
+            /
+          </kbd>
         </label>
         <select value={category} onChange={(e) => setQuery({ category: e.target.value })} aria-label={t('subs.filters.category')}>
           <option value="">{t('subs.filters.allCategories')}</option>
@@ -206,7 +212,9 @@ export function SubscriptionsPage() {
                 <th scope="col" aria-sort={ariaSort('next')}>
                   <SortHeader field="next" sort={sort} order={order} onSort={sortBy} label={t('subs.cols.next')} />
                 </th>
-                <th scope="col">{t('subs.cols.status')}</th>
+                <th scope="col" className="col-status">
+                  {t('subs.cols.status')}
+                </th>
                 <th scope="col">
                   <span className="sr-only">{t('subs.cols.actions')}</span>
                 </th>
@@ -221,8 +229,8 @@ export function SubscriptionsPage() {
                       <span className="cell-title">
                         <Link to={`/panel/subscriptions/${s.id}`}>{s.name}</Link>
                         {s.typeName && <span className="muted small"> {s.typeName}</span>}
+                        <SharedBadge s={s} />
                       </span>
-                      <SharedBadge s={s} />
                     </div>
                   </td>
                   <td>
@@ -235,8 +243,19 @@ export function SubscriptionsPage() {
                     <Amount value={s.myMonthlyCost} />
                     {s.shared && <span className="muted small share-note">{t('sharing.yourPercent', { share: s.myShare })}</span>}
                   </td>
-                  <td>{s.status === 'ACTIVE' ? <DueLabel date={s.nextPaymentDate} /> : <span className="muted">-</span>}</td>
                   <td>
+                    {s.status === 'ACTIVE' ? (
+                      <DueLabel date={s.nextPaymentDate} />
+                    ) : (
+                      <>
+                        <span className="muted col-status">-</span>
+                        <span className="status-inline">
+                          <StatusBadge status={s.status} />
+                        </span>
+                      </>
+                    )}
+                  </td>
+                  <td className="col-status">
                     <StatusBadge status={s.status} />
                   </td>
                   <td className="actions-cell">

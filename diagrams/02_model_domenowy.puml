@@ -5,36 +5,24 @@ skinparam shadowing false
 hide empty members
 
 package "internal/domain  (Warstwa logiki biznesowej - model dziedzinowy)" #FFFFFF {
-  class "User" as User {
+  class "User" as User <<entity>> {
     +ID: string
     +Email: string
     +PasswordHash: string
     +BaseCurrency: Currency
     +Role: Role
-    +CreatedAt: time.Time
-    +{static} NewUser(email, passwordHash: string, now: time.Time): (*User, error)
-    +{static} ValidateEmail(email: string): error
-    +{static} ValidatePassword(pw: string): error
+    +Language: string
+    +Blocked: bool
+    +ReminderDays: []int
+    +{static} NewUser(email, passwordHash, language: string, now: time.Time): (*User, error)
     +ChangeBaseCurrency(c: Currency): error
+    +Block(): error
   }
   enum "Role" as Role {
     USER
     ADMIN
   }
-  enum "Currency" as Currency {
-    PLN
-    EUR
-    USD
-  }
-  class "Money" as Money <<value object>> {
-    +Minor: int64
-    +Currency: Currency
-    +{static} NewMoney(amount: float64, c: Currency): (Money, error)
-    +Amount(): float64
-    +Add(o: Money): (Money, error)
-    +MulRatio(num, den: int64): Money
-    +String(): string
-  }
+
   class "Subscription" as Subscription <<entity>> {
     +ID: string
     +UserID: string
@@ -43,23 +31,59 @@ package "internal/domain  (Warstwa logiki biznesowej - model dziedzinowy)" #FFFF
     +Cycle: BillingCycle
     +NextPaymentDate: time.Time
     +CategoryIDs: []string
+    +TypeID: string
     +Status: SubscriptionStatus
-    +CreatedAt: time.Time
+    +OwnerShareBP: int
+    +Members: []Member
     +{static} NewSubscription(userID, name, price, cycle, next, categoryIDs, now): (*Subscription, error)
     +Validate(): error
-    +IsActive(): bool
     +Pause(): error
     +Resume(next: time.Time): error
     +IsDue(day: time.Time): bool
     +AdvanceBillingDate(): error
-    +RollForwardTo(day: time.Time): error
+    +CatchUp(today: time.Time): ([]time.Time, error)
     +MonthlyCost(): (Money, error)
-    +YearlyCost(): (Money, error)
+    +SetShares(ownerShare: int, members: []ShareInput, now: time.Time): (ShareChange, error)
+    +Respond(userID: string, accept: bool, categories: []string, now: time.Time): error
+    +PriceFor(userID: string, coverOpen: bool): Money
   }
   enum "SubscriptionStatus" as SubscriptionStatus {
     ACTIVE
     PAUSED
   }
+  class "Member" as Member <<value object>> {
+    +UserID: string
+    +Email: string
+    +ShareBP: int
+    +Status: MemberStatus
+    +CanEdit: bool
+    +CategoryIDs: []string
+  }
+  enum "MemberStatus" as MemberStatus {
+    PENDING
+    ACCEPTED
+    REJECTED
+  }
+
+  class "Money" as Money <<value object>> {
+    +Minor: int64
+    +Currency: Currency
+    +{static} NewMoney(amount: float64, c: Currency): (Money, error)
+    +Add(o: Money): (Money, error)
+    +MulRatio(num, den: int64): Money
+  }
+  enum "Currency" as Currency {
+    PLN
+    EUR
+    USD
+  }
+  class "CurrencyRate" as CurrencyRate <<entity>> {
+    +Code: Currency
+    +RatePLN: float64
+    +Active: bool
+    +SetRate(rate: float64, source: string, now: time.Time): error
+  }
+
   enum "BillingCycle" as BillingCycle {
     WEEKLY
     MONTHLY
@@ -69,74 +93,105 @@ package "internal/domain  (Warstwa logiki biznesowej - model dziedzinowy)" #FFFF
     +Next(from: time.Time): time.Time
     +PaymentsPerYear(): int64
   }
-  class "WeeklyCycle" as WeeklyCycle {
-    +Next(from: time.Time): time.Time
-    +PaymentsPerYear(): int64
-  }
-  class "MonthlyCycle" as MonthlyCycle {
-    +Next(from: time.Time): time.Time
-    +PaymentsPerYear(): int64
-  }
-  class "YearlyCycle" as YearlyCycle {
-    +Next(from: time.Time): time.Time
-    +PaymentsPerYear(): int64
-  }
-  class "billing_cycle.go" as billing_cycle <<utility, Fabryka>> {
-    +{static} StrategyFor(c: BillingCycle): (CycleStrategy, error)
-    +{static} ParseBillingCycle(s: string): (BillingCycle, error)
-    +{static} DateOnly(t: time.Time): time.Time
-    -{static} addMonthsClamped(t: time.Time, months: int): time.Time
-  }
+  class "WeeklyCycle" as WeeklyCycle
+  class "MonthlyCycle" as MonthlyCycle
+  class "YearlyCycle" as YearlyCycle
+
   class "Category" as Category <<entity>> {
     +ID: string
+    +OwnerID: string
     +Name: string
-    +IsDefault: bool
-    +{static} DefaultCategories(): []Category
+    +Color: string
+    +IsCustom(): bool
+    +VisibleTo(userID: string): bool
   }
+  class "PlanType" as PlanType <<entity>> {
+    +ID: string
+    +UserID: string
+    +Name: string
+    +Rename(name: string): error
+  }
+
   class "Payment" as Payment <<entity>> {
     +ID: string
     +UserID: string
     +SubscriptionID: string
-    +SubscriptionName: string
     +Date: time.Time
     +Amount: Money
-    +CreatedAt: time.Time
-    +{static} NewPayment(s: *Subscription, now: time.Time): *Payment
-    +Edit(amount: float64, date: time.Time): error
+    +Source: PaymentSource
+    +ShareBP: int
+    +Edit(amount: float64, date, today: time.Time): error
   }
+  enum "PaymentSource" as PaymentSource {
+    AUTO
+    BACKFILL
+  }
+
+  class "CatalogEntry" as CatalogEntry <<entity>> {
+    +ID: string
+    +Name: string
+    +Website: string
+    +CategoryID: string
+    +Plans: []CatalogPlan
+  }
+  class "CatalogPlan" as CatalogPlan {
+    +ID: string
+    +Name: string
+    +Cycle: BillingCycle
+    +ExternalRef: string
+    +Price(c: Currency): (Money, bool)
+    +SetPrice(c: Currency, minor: int64, now: time.Time): error
+  }
+
   class "Notification" as Notification <<entity>> {
     +ID: string
     +UserID: string
     +SubscriptionID: string
-    +PaymentDate: time.Time
-    +DaysBefore: int
-    +Channel: string
-    +SentAt: time.Time
-    +Key(): string
+    +Kind: string
+    +Title: string
+    +ReadAt: *time.Time
   }
-  class "ValidationError" as ValidationError <<error>> {
-    +Field: string
-    +Message: string
-    +Error(): string
-    +Is(target: error): bool
+  class "Session" as Session <<entity>> {
+    +ID: string
+    +UserID: string
+    +ExpiresAt: time.Time
+    +Expired(now: time.Time): bool
+  }
+  class "SupportTicket" as SupportTicket <<entity>> {
+    +ID: string
+    +UserID: string
+    +Subject: string
+    +Status: string
+    +AdminReply: string
+    +Answer(status, reply: string, now: time.Time): (bool, error)
   }
 }
 
-User "1" *-- "0..*" Subscription : posiada
-Subscription "1" *-- "0..*" Payment : historia płatności
-Subscription "0..*" o-- "1..*" Category : kategorie
-Subscription *-- "1" Money : Price
-Payment *-- "1" Money : Amount
-Notification "0..*" --> "1" Subscription : dotyczy
-Subscription --> "1" SubscriptionStatus : Status
-Subscription --> "1" BillingCycle : Cycle
-User --> "1" Currency : BaseCurrency
-User --> "1" Role : Role
-Money --> "1" Currency : Currency
+User --> Role
+User --> Currency : BaseCurrency
+Subscription "*" --> "1" User : właściciel
+Subscription *-- "0..*" Member : uczestnicy
+Member "*" --> "1" User
+Member --> MemberStatus
+Subscription --> SubscriptionStatus
+Subscription *-- Money : Price
+Subscription --> BillingCycle
+Subscription ..> CycleStrategy : «use»
 WeeklyCycle ..|> CycleStrategy
 MonthlyCycle ..|> CycleStrategy
 YearlyCycle ..|> CycleStrategy
-Subscription ..> billing_cycle : «use»
-billing_cycle ..> CycleStrategy : «create»
+Subscription "*" --> "1..*" Category
+Subscription "*" --> "0..1" PlanType : typ
+Category "*" --> "0..1" User : właściciel (kategoria własna)
+PlanType "*" --> "1" User
+Money --> Currency
+CurrencyRate --> Currency
+Payment "*" --> "1" Subscription
+Payment --> PaymentSource
+CatalogEntry *-- "1..*" CatalogPlan
+CatalogPlan --> BillingCycle
+Notification "*" --> "1" User
+Session "*" --> "1" User
+SupportTicket "*" --> "1" User
 
 @enduml

@@ -180,5 +180,3 @@ func formatShare(bp int, lang string) string {
 	}
 	return s
 }
-
-// --- import CSV ------------------------------------------------------------------

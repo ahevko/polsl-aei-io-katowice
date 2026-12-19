@@ -106,7 +106,7 @@ func (w *BillingWorker) runOnce(ctx context.Context, day time.Time) (WorkerRepor
 			if err != nil {
 				return rep, err
 			}
-			if !exists { // np. ten termin został już zaimportowany z CSV
+			if !exists { // np. ten termin został już uzupełniony przy dodaniu subskrypcji
 				// wpis dla właściciela i każdego zaakceptowanego uczestnika
 				for _, p := range domain.NewPayment(sub, w.clock.Now()) {
 					if err := w.payments.Add(ctx, p); err != nil {

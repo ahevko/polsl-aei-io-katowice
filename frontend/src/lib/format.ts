@@ -40,8 +40,13 @@ export function parseAmount(input: string): number | null {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null
 }
 
-/** Data "RRRR-MM-DD" jako obiekt Date w strefie lokalnej (bez przesunięć UTC). */
+/** Data "RRRR-MM-DD" jako obiekt Date w strefie lokalnej (bez przesunięć UTC).
+ *  Pełny znacznik czasu z API (np. invitedAt) zamieniamy na dzień w strefie lokalnej. */
 export function parseISODate(iso: string): Date {
+  if (iso.includes('T')) {
+    const t = new Date(iso)
+    return new Date(t.getFullYear(), t.getMonth(), t.getDate())
+  }
   const [y, m, d] = iso.split('-').map(Number)
   return new Date(y, (m || 1) - 1, d || 1)
 }

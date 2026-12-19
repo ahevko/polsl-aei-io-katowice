@@ -1,6 +1,6 @@
 // Package repotest - wspólny zestaw testów kontraktu repozytoriów. Te same
-// przypadki uruchamiamy dla implementacji memory, SQLite i PostgreSQL, więc
-// wszystkie zachowują się identycznie (zasada podstawienia Liskov).
+// przypadki będą uruchamiane dla SQLite i (w etapie 5) PostgreSQL, więc obie
+// bazy muszą zachowywać się identycznie (zasada podstawienia Liskov).
 package repotest
 
 import (
@@ -157,7 +157,7 @@ func Run(t *testing.T, newRepos func(t *testing.T) repository.Repositories) {
 		r := newRepos(t)
 		u, s := seed(t, ctx, r)
 		for _, d := range []string{"2026-10-15", "2026-11-15"} {
-			must(t, r.Payments.Add(ctx, domain.NewPaymentAt(s, day(d), s.Price, domain.SourceBackfill, now)))
+			must(t, r.Payments.Add(ctx, domain.PaymentsFor(s, day(d), domain.SourceBackfill, now)[0]))
 		}
 		must(t, r.Payments.Add(ctx, domain.NewPayment(s, now)[0]))
 		all, _ := r.Payments.ListByUser(ctx, u.ID, repository.PaymentQuery{})

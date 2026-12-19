@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
-	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository/memory"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository/sqldb"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
 )
 
@@ -28,7 +29,7 @@ func day(s string) time.Time {
 	return t
 }
 
-// fixture - komplet serwisów na repozytoriach in-memory.
+// fixture - komplet serwisów na bazie SQLite w katalogu tymczasowym.
 type fixture struct {
 	t        *testing.T
 	ctx      context.Context
@@ -59,7 +60,12 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, ctx: context.Background(), clock: &testClock{t: time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)}}
 	logger := log.New(io.Discard, "", 0)
-	f.repos = memory.New()
+	db, err := sqldb.Open(f.ctx, sqldb.SQLite, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	f.repos = db.Repositories()
 	f.email = notify.NewEmailSimulator(logger, 100)
 	f.events = NewEventLog(f.repos.Events, f.clock, logger)
 	f.cache = currency.NewCachedRateProvider(currency.NewDictionaryProvider(f.repos.Currencies), time.Hour)
@@ -80,7 +86,7 @@ func newFixture(t *testing.T) *fixture {
 	f.history = NewPaymentHistoryService(f.repos.Payments, f.repos.Subscriptions, f.repos.Users, f.curr, conv, f.clock)
 	f.worker = NewBillingWorker(f.repos, f.notifs, f.curr, f.sessions, f.events, f.clock, logger)
 	f.support = NewSupportService(f.repos.Tickets, f.repos.Users, f.notifs, f.events, f.clock)
-	f.admin = NewAdminService(f.repos, f.sessions, f.worker, f.curr, f.events, f.clock, SystemInfo{Database: "memory"})
+	f.admin = NewAdminService(f.repos, f.sessions, f.worker, f.curr, f.events, f.clock, SystemInfo{Database: "sqlite"})
 	f.must(f.curr.EnsureDefaults(f.ctx))
 	f.must(f.cats.EnsureDefaults(f.ctx))
 	return f

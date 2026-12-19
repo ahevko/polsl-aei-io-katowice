@@ -232,7 +232,7 @@ export interface PeriodReport {
   total: Money
 }
 
-export type PaymentSource = 'AUTO' | 'BACKFILL' | 'IMPORT'
+export type PaymentSource = 'AUTO' | 'BACKFILL'
 
 export interface Payment {
   id: string
@@ -250,24 +250,6 @@ export interface PaymentQuery {
   from?: string
   to?: string
   subscriptionId?: string
-}
-
-export interface ImportRow {
-  line: number
-  date?: string
-  name: string
-  amount?: Money
-  subscriptionId?: string
-  status: 'ok' | 'duplicate' | 'error'
-  reason?: string
-}
-
-export interface ImportResult {
-  rows: ImportRow[]
-  imported: number
-  duplicates: number
-  errors: number
-  dryRun: boolean
 }
 
 export interface NotificationItem {
@@ -339,7 +321,7 @@ export interface AdminStats {
   inProgressTickets: number
   database: string
   databaseOk: boolean
-  emailMode: 'simulator' | 'smtp' | string
+  emailMode: 'simulator'
   ratesSource: string
   ratesUpdatedAt?: string
   version: string

@@ -24,7 +24,7 @@ import (
 )
 
 // Version - wersja aplikacji (pokazywana w panelu administratora).
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 func main() {
 	cfg := loadConfig()
@@ -120,7 +120,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, currencies, converter, clock),
 		Notifications: notifications, Support: support, Admin: admin, Events: events, EmailOutbox: outbox, Logger: logger,
 	}, api.Options{StaticDir: staticPath, CORSOrigin: cfg.DevCORS, SecureCookies: cfg.SecureCookies,
-		TrustProxy: cfg.TrustProxy, Version: Version})
+		TrustProxy: cfg.TrustProxy})
 
 	worker.Start(ctx, cfg.WorkerInterval)
 

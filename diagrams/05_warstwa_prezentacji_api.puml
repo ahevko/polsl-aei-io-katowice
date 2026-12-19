@@ -3,133 +3,81 @@ skinparam classAttributeIconSize 0
 skinparam packageStyle rectangle
 skinparam shadowing false
 hide empty members
+left to right direction
 
-package "internal/api  (Warstwa prezentacji - serwer)" #FFFFFF {
-  class "Dependencies" as Dependencies {
-    +Auth: *AuthService
-    +Subscriptions: *SubscriptionService
-    +Categories: *CategoryService
-    +Analytics: *AnalyticsService
-    +History: *PaymentHistoryService
-    +Worker: *BillingWorker
-    +Email: *EmailSimulator
-    +Logger: *log.Logger
-  }
-  class "Options" as Options {
-    +StaticDir: string
-    +CORSOrigin: string
-    +EnableDev: bool
-  }
-  class "router.go" as router <<utility, Front Controller>> {
+package "internal/api  (Fasada: router + łańcuch middleware + handlery)" #E3F0FF {
+  class "router.go" as Router <<Fasada>> {
     +{static} NewRouter(d: Dependencies, opt: Options): http.Handler
-    -{static} spaHandler(dir: string): http.Handler
   }
-  class "middleware.go" as middleware <<utility>> {
-    +{static} Chain(h: http.Handler, mws: ...Middleware): http.Handler
-    +{static} Logging(logger): Middleware
-    +{static} Recover(logger): Middleware
-    +{static} CORS(allowedOrigin: string): Middleware
-    -{static} currentUser(r: *http.Request): *User
-    -{static} bearerToken(r: *http.Request): string
+  class "Dependencies" as Dependencies {
+    +Auth: *service.AuthService
+    +Subscriptions: *service.SubscriptionService
+    +Catalog: *service.CatalogService
+    +Analytics: *service.AnalyticsService
+    +History: *service.PaymentHistoryService
+    +Admin: *service.AdminService
+    +... pozostałe serwisy
   }
-  class "Middleware" as Middleware <<typ funkcyjny, Łańcuch zobowiązań>> {
-    func(http.Handler) http.Handler
+  class "Middleware" as Middleware <<func>> {
+    Recover, Logging, CORS
   }
   class "AuthMiddleware" as AuthMiddleware {
-    -auth: *AuthService
+    +RequireAuth(next: http.HandlerFunc): http.HandlerFunc
     +RequireUser(next: http.HandlerFunc): http.HandlerFunc
+    +RequireAdmin(next: http.HandlerFunc): http.HandlerFunc
   }
-  class "statusRecorder" as statusRecorder {
-    -status: int
-    +WriteHeader(code: int)
+  class "AuthHandler" as AuthHandler {
+    +Register(w: ResponseWriter, r: *http.Request)
+    +Login(w: ResponseWriter, r: *http.Request)
+    +Logout(w: ResponseWriter, r: *http.Request)
+    +Me(w: ResponseWriter, r: *http.Request)
+    +UpdateSettings(w: ResponseWriter, r: *http.Request)
   }
-  class "AuthHandler" as AuthHandler <<kontroler>> {
-    -auth: *AuthService
-    +Register(w, r)
-    +Login(w, r)
-    +Logout(w, r)
-    +Me(w, r)
-    +SetCurrency(w, r)
+  class "SubscriptionHandler" as SubscriptionHandler {
+    +List(w: ResponseWriter, r: *http.Request)
+    +Create(w: ResponseWriter, r: *http.Request)
+    +Update(w: ResponseWriter, r: *http.Request)
+    +Delete(w: ResponseWriter, r: *http.Request)
+    +Respond(w: ResponseWriter, r: *http.Request)
   }
-  class "SubscriptionHandler" as SubscriptionHandler <<kontroler>> {
-    -subs: *SubscriptionService
-    +List(w, r)
-    +Get(w, r)
-    +Create(w, r)
-    +Update(w, r)
-    +Delete(w, r)
-    +Pause(w, r)
-    +Resume(w, r)
+  class "PersonalDictionaryHandler" as PersonalDictionaryHandler {
+    +CreateCategory(w: ResponseWriter, r: *http.Request)
+    +CreateType(w: ResponseWriter, r: *http.Request)
   }
-  class "CategoryHandler" as CategoryHandler <<kontroler>> {
-    -categories: *CategoryService
-    +List(w, r)
+  class "AnalyticsHandler" as AnalyticsHandler {
+    +Summary(w: ResponseWriter, r: *http.Request)
+    +Report(w: ResponseWriter, r: *http.Request)
+    +Calendar(w: ResponseWriter, r: *http.Request)
   }
-  class "AnalyticsHandler" as AnalyticsHandler <<kontroler>> {
-    -analytics: *AnalyticsService
-    -history: *PaymentHistoryService
-    +Summary(w, r)
-    +Payments(w, r)
-    +UpdatePayment(w, r)
-    +ExportCSV(w, r)
+  class "PaymentHandler" as PaymentHandler {
+    +List(w: ResponseWriter, r: *http.Request)
+    +Update(w: ResponseWriter, r: *http.Request)
+    +ExportCSV(w: ResponseWriter, r: *http.Request)
   }
-  class "DevHandler" as DevHandler <<kontroler (demo)>> {
-    -worker: *BillingWorker
-    -email: *EmailSimulator
-    +RunWorker(w, r)
-    +Outbox(w, r)
+  class "CatalogHandler" as CatalogHandler {
+    +List(w: ResponseWriter, r: *http.Request)
+    +Reference(w: ResponseWriter, r: *http.Request)
+    +AcceptReference(w: ResponseWriter, r: *http.Request)
   }
-  class "respond.go" as respond <<utility>> {
-    -{static} writeJSON(w, status: int, v: any)
-    -{static} writeError(w, err: error)
-    -{static} decodeJSON(r, dst: any): error
+  class "AdminHandler" as AdminHandler {
+    +Stats(w: ResponseWriter, r: *http.Request)
+    +Users(w: ResponseWriter, r: *http.Request)
+    +Currencies(w: ResponseWriter, r: *http.Request)
+    +Tickets(w: ResponseWriter, r: *http.Request)
   }
-  class "subscriptionRequest" as subscriptionRequest <<DTO>> {
-    +Name: string
-    +Amount: float64
-    +Currency: string
-    +Cycle: string
-    +NextPaymentDate: string
-    +CategoryIDs: []string
-    -toInput(): (SubscriptionInput, error)
-  }
-  class "subscriptionDTO" as subscriptionDTO <<DTO>> {
-    +ID: string
-    +Name: string
-    +Price: moneyDTO
-    +MonthlyCost: moneyDTO
-    +Cycle: string
-    +NextPaymentDate: string
-    +CategoryIDs: []string
-    +Status: string
-  }
-  class "moneyDTO" as moneyDTO <<DTO>> {
-    +Amount: float64
-    +Currency: string
-  }
-  class "dto.go - pozostałe DTO" as dto_other <<DTO>> {
-    credentialsRequest, currencyRequest, resumeRequest, paymentUpdateRequest
-    userDTO, loginResponse, summaryDTO, categoryCostDTO
-    paymentDTO, workerReportDTO, errorDTO
-    -{static} toUserDTO / toSubscriptionDTO / toSummaryDTO / toPaymentDTO(…)
-  }
+  class "NotificationHandler,\nSupportHandler,\nDictionaryHandler" as OtherHandlers
 }
 
-router ..> Dependencies : «use»
-router ..> Options : «use»
-router ..> AuthHandler : «create»
-router ..> SubscriptionHandler : «create»
-router ..> CategoryHandler : «create»
-router ..> AnalyticsHandler : «create»
-router ..> DevHandler : «create»
-router ..> AuthMiddleware : «create»
-router ..> middleware : «use» Chain
-middleware ..> Middleware : «create»
-middleware ..> statusRecorder : «use»
-SubscriptionHandler ..> subscriptionRequest : «use»
-SubscriptionHandler ..> subscriptionDTO : «create»
-subscriptionDTO *-- "2" moneyDTO : Price, MonthlyCost
-SubscriptionHandler ..> respond : «use»
-AuthHandler ..> dto_other : «use»
+Router --> Dependencies
+Router --> Middleware
+Router --> AuthMiddleware
+Router --> AuthHandler
+Router --> SubscriptionHandler
+Router --> PersonalDictionaryHandler
+Router --> AnalyticsHandler
+Router --> PaymentHandler
+Router --> CatalogHandler
+Router --> AdminHandler
+Router --> OtherHandlers
 
 @enduml

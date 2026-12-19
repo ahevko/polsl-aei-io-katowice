@@ -25,9 +25,9 @@ for dot_file in Path(".").glob("*.dot"):
     )
 
 # Process all PlantUML PUML files in the current directory
-for puml_file in Path(".").glob("*.puml"):
+for puml_file in sorted(Path(".").glob("*.puml")):
     subprocess.run(
-        ["java", "-jar", "plantuml.jar", "-tpng", "-o", str(output_dir.resolve()), str(puml_file)],
+        ["java", "-DPLANTUML_LIMIT_SIZE=16384", "-jar", "plantuml.jar", "-tpng", "-o", str(output_dir.resolve()), str(puml_file)],
         check=True,
     )
 

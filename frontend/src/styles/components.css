@@ -117,13 +117,6 @@
   border-radius: var(--r-sm);
 }
 
-.btn-large {
-  min-height: 48px;
-  padding: 12px 22px;
-  font-size: var(--fs-md);
-  font-weight: 600;
-}
-
 .btn-block {
   width: 100%;
 }
@@ -144,17 +137,6 @@
 .icon-btn:hover {
   background: var(--surface-sunken);
   color: var(--ink);
-}
-
-.icon-btn.is-on {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.icon-btn-small {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-sm);
 }
 
 .link-btn {
@@ -528,36 +510,6 @@ input[type='file']::file-selector-button {
   display: none;
 }
 
-/* wybór inline (język) */
-.select-inline {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-
-.select-inline > .icon {
-  position: absolute;
-  left: 10px;
-  color: var(--muted);
-  pointer-events: none;
-}
-
-.select-inline select {
-  min-height: 36px;
-  padding: 6px 30px 6px 32px;
-  width: auto;
-  font-size: var(--fs-sm);
-}
-
-.select-inline.compact select {
-  border-color: transparent;
-  background-color: transparent;
-}
-
-.select-inline.compact select:hover {
-  background-color: var(--surface-sunken);
-}
-
 /* siła hasła */
 .strength {
   display: flex;
@@ -766,7 +718,6 @@ label.chip:focus-within {
 }
 
 .badge-accent,
-.source-import,
 .rate-api,
 .ticket-in_progress {
   background: var(--accent-soft);
@@ -872,12 +823,6 @@ label.chip:focus-within {
 }
 
 /* ─── ukryty e-mail ─── */
-.masked-email {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
 
 .masked-email-text {
   overflow: hidden;
@@ -926,13 +871,6 @@ label.chip:focus-within {
 
 .panel-form {
   max-width: 760px;
-}
-
-.section-title {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: var(--fs-lg);
-  letter-spacing: -0.01em;
 }
 
 .page-header {
@@ -1061,6 +999,7 @@ a.stat-link:hover {
 
 /* ─── tabele ─── */
 .table-wrap {
+  position: relative; /* elementy .sr-only w tabeli nie rozpychają strony */
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -1563,12 +1502,6 @@ a.receipt-name:hover {
   font-weight: 500;
 }
 
-.receipt-empty {
-  justify-content: center;
-  color: var(--muted);
-  padding: var(--sp-3) 0;
-}
-
 .receipt-total {
   display: flex;
   justify-content: space-between;
@@ -1897,6 +1830,11 @@ a.receipt-name:hover {
   display: grid;
   gap: 2px;
   align-content: start;
+}
+
+/* bloki dt+dd (panel admina) - kafelki zamiast dwóch sztywnych kolumn */
+.facts:has(> div) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .two-col,

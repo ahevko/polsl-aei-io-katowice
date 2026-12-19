@@ -47,7 +47,7 @@ func Open(ctx context.Context, dialect Dialect, dsn string) (*DB, error) {
 	)
 	switch dialect {
 	case SQLite:
-		if dir := filepath.Dir(dsn); dir != "" && dsn != ":memory:" {
+		if dir := filepath.Dir(dsn); dir != "" {
 			if err := os.MkdirAll(dir, 0o750); err != nil {
 				return nil, err
 			}

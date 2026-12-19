@@ -57,7 +57,7 @@ func TestSubscriptionDetails(t *testing.T) {
 
 func TestPaymentEdit(t *testing.T) {
 	s := newSub(t, 49, Monthly)
-	p := NewPaymentAt(s, d("2026-11-01"), s.Price, SourceImport, time.Now())
+	p := PaymentsFor(s, d("2026-11-01"), SourceBackfill, time.Now())[0]
 	if err := p.Edit(52.5, d("2026-11-02"), d("2026-11-17")); err != nil || p.Amount.Minor != 5250 {
 		t.Fatalf("edycja: %v %+v", err, p)
 	}

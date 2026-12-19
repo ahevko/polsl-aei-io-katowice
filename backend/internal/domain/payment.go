@@ -10,7 +10,6 @@ type PaymentSource string
 const (
 	SourceWorker   PaymentSource = "AUTO"     // rozliczony przez Workera w dniu płatności
 	SourceBackfill PaymentSource = "BACKFILL" // uzupełniony przy dodaniu/edycji subskrypcji z datą z przeszłości
-	SourceImport   PaymentSource = "IMPORT"   // zaimportowany z pliku CSV
 )
 
 // Payment - wpis w historii płatności (WF-06).
@@ -36,24 +35,6 @@ type Payment struct {
 // po jednym wpisie dla właściciela i każdego zaakceptowanego uczestnika.
 func NewPayment(s *Subscription, now time.Time) []*Payment {
 	return PaymentsFor(s, s.NextPaymentDate, SourceWorker, now)
-}
-
-// NewPaymentAt tworzy wpis historii jednego użytkownika (import z CSV).
-func NewPaymentAt(s *Subscription, date time.Time, amount Money, source PaymentSource, now time.Time) *Payment {
-	return &Payment{
-		ID:               NewID(),
-		UserID:           s.UserID,
-		SubscriptionID:   s.ID,
-		SubscriptionName: s.Name,
-		Date:             DateOnly(date),
-		Amount:           amount,
-		Source:           source,
-		CreatedAt:        now,
-		Total:            amount,
-		ShareBP:          FullShare,
-		Covered:          amount,
-		GroupID:          NewID(),
-	}
 }
 
 // PaymentsFor - wpisy historii dla jednego terminu płatności: właściciel

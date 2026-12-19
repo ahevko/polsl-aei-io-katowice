@@ -17,13 +17,13 @@ import (
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/currency"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
-	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository/memory"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository/sqldb"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
 
 // Testy integracyjne: pełny przepływ przez wszystkie warstwy
-// (HTTP -> middleware -> handler -> serwis -> repozytorium in-memory).
+// (HTTP -> middleware -> handler -> serwis -> repozytorium SQLite w katalogu tymczasowym).
 
 type env struct {
 	t      *testing.T
@@ -34,7 +34,12 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	ctx := context.Background()
-	repos := memory.New()
+	db, err := sqldb.Open(ctx, sqldb.SQLite, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	repos := db.Repositories()
 	clock := service.SystemClock{}
 	logger := log.New(io.Discard, "", 0)
 	events := service.NewEventLog(repos.Events, clock, logger)
@@ -78,8 +83,8 @@ func newEnv(t *testing.T) *env {
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, conv, clock),
 		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, curr, conv, clock),
 		Notifications: notifs, Support: support, Events: events, EmailOutbox: outbox, Logger: logger,
-		Admin: service.NewAdminService(repos, sessions, worker, curr, events, clock, service.SystemInfo{Database: "memory", Version: "test"}),
-	}, Options{StaticDir: static, Version: "test"})
+		Admin: service.NewAdminService(repos, sessions, worker, curr, events, clock, service.SystemInfo{Database: "sqlite"}),
+	}, Options{StaticDir: static})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return &env{t: t, srv: srv, outbox: outbox}

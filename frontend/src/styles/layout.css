@@ -1,4 +1,4 @@
-/* Układy: część publiczna (nagłówek, stopka) i panel (menu boczne, pasek górny). */
+/* Układy: część publiczna (nagłówek) i panel (menu boczne, pasek górny). */
 
 /* ═════════ część publiczna ═════════ */
 .public {
@@ -44,11 +44,6 @@
 .public-nav > a:not(.btn):hover {
   color: var(--ink);
   background: var(--surface-sunken);
-}
-
-.public-nav-tools {
-  display: inline-flex;
-  margin: 0 var(--sp-1) 0 var(--sp-2);
 }
 
 .nav-toggle {
@@ -105,96 +100,6 @@
 
 .auth-card .form .alert {
   margin-bottom: 0;
-}
-
-/* stopka */
-.footer {
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-  font-size: var(--fs-sm);
-}
-
-.footer-inner {
-  display: grid;
-  grid-template-columns: 1.4fr 1.2fr 1fr 1fr;
-  gap: var(--sp-6);
-  max-width: var(--content-max);
-  margin: 0 auto;
-  padding: var(--sp-7) var(--sp-5) var(--sp-6);
-}
-
-.footer h2 {
-  margin-bottom: var(--sp-3);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.footer ul {
-  list-style: none;
-  display: grid;
-  gap: 6px;
-}
-
-.footer a {
-  color: var(--ink-2);
-  text-decoration: none;
-}
-
-.footer a:hover {
-  color: var(--accent-text);
-  text-decoration: underline;
-}
-
-.footer-brand p {
-  margin-top: var(--sp-3);
-  color: var(--muted);
-  max-width: 34ch;
-}
-
-.footer-brand .logo-text {
-  font-size: 1.05rem;
-}
-
-.footer-noads {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: var(--r-pill);
-  background: var(--ok-soft);
-  color: var(--ok) !important;
-  font-weight: 500;
-}
-
-.footer-authors li {
-  color: var(--ink);
-  font-weight: 500;
-}
-
-.footer-muted {
-  margin-top: var(--sp-3);
-  color: var(--muted);
-}
-
-.footer-settings {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: var(--sp-2);
-}
-
-.footer-settings h2 {
-  margin-bottom: var(--sp-1);
-}
-
-.footer-bottom {
-  max-width: var(--content-max);
-  margin: 0 auto;
-  padding: var(--sp-4) var(--sp-5) var(--sp-6);
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: var(--fs-xs);
 }
 
 /* ═════════ panel ═════════ */
@@ -454,13 +359,8 @@
 }
 
 /* ═════════ responsywność ═════════ */
-@media (max-width: 1080px) {
-  .footer-inner {
-    grid-template-columns: 1fr 1fr;
-  }
-}
 
-@media (max-width: 900px) {
+@media (max-width: 900px) { /* próg szuflady - ten sam w AppLayout.tsx (DRAWER_QUERY) */
   .app {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -532,10 +432,6 @@
     display: flex;
   }
 
-  .public-nav-tools {
-    margin: var(--sp-2) 0;
-  }
-
   .public-nav .btn {
     width: 100%;
   }
@@ -557,11 +453,6 @@
   .auth-card {
     padding: var(--sp-5);
     box-shadow: none;
-  }
-
-  .footer-inner {
-    grid-template-columns: 1fr;
-    gap: var(--sp-5);
   }
 
   .bell-panel {

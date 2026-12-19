@@ -9,7 +9,6 @@ import (
 	"path"
 	"strings"
 
-	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
@@ -42,7 +41,6 @@ type Options struct {
 	CORSOrigin    string // tylko dla `npm run dev` (Vite na innym porcie)
 	SecureCookies bool   // ciasteczka tylko przez HTTPS
 	TrustProxy    bool   // serwer za reverse proxy (X-Forwarded-For/Proto)
-	Version       string
 }
 
 // NewRouter - FASADA warstwy prezentacji: rejestruje wszystkie trasy REST API
@@ -70,10 +68,6 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"version": opt.Version, "languages": domain.Languages,
-			"passwordMinLength": domain.MinPasswordLen})
 	})
 
 	// Konto (diagram "Uwierzytelnianie i konto użytkownika")

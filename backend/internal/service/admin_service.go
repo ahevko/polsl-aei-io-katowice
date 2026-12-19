@@ -13,8 +13,8 @@ import (
 // SystemInfo - stałe informacje o instancji (ustawiane w main).
 type SystemInfo struct {
 	Version     string
-	Database    string // postgres / sqlite / memory
-	EmailMode   string // simulator / smtp
+	Database    string // sqlite (w etapie 5 także postgres)
+	EmailMode   string // na razie zawsze simulator
 	StartedAt   time.Time
 	PingDB      func(ctx context.Context) error
 	RatesSource string

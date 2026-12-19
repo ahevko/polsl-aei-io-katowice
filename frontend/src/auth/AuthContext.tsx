@@ -127,11 +127,6 @@ export function useAuth(): AuthState {
   return ctx
 }
 
-/** Klienci API (skrót). */
-export function useApi(): Apis {
-  return useAuth().api
-}
-
 /** Strona startowa dla roli: panel użytkownika albo panel administratora. */
 export function homeFor(user: User | null): string {
   if (!user) return '/'

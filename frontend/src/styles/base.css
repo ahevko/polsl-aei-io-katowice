@@ -201,10 +201,6 @@ kbd {
   color: var(--danger);
 }
 
-.ok-text {
-  color: var(--ok);
-}
-
 .print-only {
   display: none;
 }
@@ -221,30 +217,6 @@ kbd {
 
 .privacy-on .amount:hover {
   filter: none;
-}
-
-/* tekst prawny i opisowy */
-.prose {
-  max-width: 70ch;
-}
-
-.prose h1 {
-  margin-bottom: var(--sp-3);
-}
-
-.prose h2 {
-  margin: var(--sp-6) 0 var(--sp-2);
-  font-size: var(--fs-md);
-}
-
-.prose p {
-  margin-bottom: var(--sp-3);
-  white-space: pre-line;
-}
-
-.prose-lead {
-  font-size: var(--fs-md);
-  color: var(--ink-2);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -296,10 +268,8 @@ kbd {
   .period-bar,
   .toolbar,
   .skip-link,
-  .no-print,
   .pagination,
-  .public-header,
-  .footer {
+  .public-header {
     display: none !important;
   }
 

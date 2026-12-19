@@ -1,0 +1,58 @@
+@startuml
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+autonumber
+
+actor "Administrator" as A
+box "Warstwa prezentacji - SPA" #EEF2FF
+  participant ":AdminCatalogPage" as Page
+  participant ":AdminApi" as AApi
+end box
+box "Warstwa prezentacji - REST API" #E3F0FF
+  participant ":CatalogHandler" as H
+end box
+box "Warstwa logiki biznesowej" #FFF6D6
+  participant ":CatalogService" as Svc
+end box
+box "Warstwa dostępu do danych i integracji" #E2F5E6
+  participant ":pricing.Cached" as Cache
+  participant ":pricing.Client" as Client
+  participant ":CatalogRepository" as Repo
+end box
+participant "Pricing API\n(serwis zewnętrzny)" as Ext
+
+A -> Page : "Porównaj z cenami referencyjnymi"
+Page -> AApi : catalogReference(refresh)
+AApi -> H : GET /api/admin/catalog/reference
+H -> Svc : Reference(ctx, refresh)
+Svc -> Cache : Get(ctx, refresh)
+alt brak PRICING_API_URL (Cached bez klienta)
+  Cache --> Svc : ErrNotConfigured
+  Svc --> H : ErrNotConfigured
+  H --> AApi : 503 {code: "reference_not_configured"}
+  AApi --> Page : ApiError
+  Page --> A : komunikat w panelu
+else serwis cen skonfigurowany
+  opt bufor pusty, starszy niż 1 h albo refresh
+    Cache -> Client : Catalog(ctx)
+    Client -> Ext : GET /v1/catalog
+    Ext --> Client : ceny planów
+  end
+  Cache --> Svc : Snapshot
+  Svc -> Repo : List(ctx, false) - usługi z katalogu
+  Svc --> H : ReferenceView (porównanie cen)
+  H --> AApi : 200 (JSON)
+  AApi --> Page : ReferenceView
+  Page --> A : różnice cen i przycisk "Przyjmij"
+end
+
+A -> Page : "Przyjmij" cenę referencyjną
+Page -> AApi : acceptReference(entryId, planId, currency)
+AApi -> H : POST /api/admin/catalog/{id}/plans/{plan}/accept
+H -> Svc : AcceptReference(ctx, actor, entryID, planID, cur)
+Svc -> Repo : Save(ctx, e) - plan z nową ceną (SetPrice)
+H --> AApi : 200 (catalogEntryDTO)
+AApi --> Page : CatalogEntry
+Page --> A : toast, nowa cena w katalogu
+@enduml

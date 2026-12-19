@@ -1,0 +1,54 @@
+@startuml
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+autonumber
+
+actor "Użytkownik" as U
+box "Warstwa prezentacji - SPA" #EEF2FF
+  participant ":SubscriptionEditorPage" as Page
+  participant ":SubscriptionApi" as SApi
+end box
+box "Warstwa prezentacji - REST API" #E3F0FF
+  participant ":AuthMiddleware" as AuthMW
+  participant ":SubscriptionHandler" as H
+end box
+box "Warstwa logiki biznesowej" #FFF6D6
+  participant ":SubscriptionService" as Svc
+  participant "domain.Subscription" as Sub
+end box
+box "Warstwa dostępu do danych" #E2F5E6
+  participant ":SubscriptionRepository" as Repo
+  participant ":PaymentRepository" as PayRepo
+end box
+
+U -> Page : wypełnia formularz (lub wybiera usługę z katalogu)\ni klika "Dodaj subskrypcję"
+Page -> SApi : create(input)
+SApi -> AuthMW : POST /api/subscriptions
+AuthMW -> AuthMW : RequireUser (sesja z ciasteczka)
+AuthMW -> H : Create(w, r)
+H -> Svc : Create(ctx, userID, in)
+Svc -> Sub : NewSubscription(userID, name, price, cycle, next, categoryIDs, now)
+alt błędne dane (np. kwota 0, nieznana kategoria)
+  Sub --> Svc : ValidationError
+  Svc --> H : ValidationError
+  H --> SApi : 400 {code, field, reason}
+  SApi --> Page : ApiError
+  Page --> U : komunikat przy polu
+else dane poprawne
+  Sub --> Svc : sub
+  Svc -> Sub : CatchUp(now)
+  Sub --> Svc : terminy z przeszłości
+  Svc -> Repo : Add(ctx, sub)
+  opt in.RecordPastPayments
+    loop dla każdego terminu z przeszłości
+      Svc -> PayRepo : Exists(ctx, sub.ID, data)
+      Svc -> PayRepo : Add(ctx, płatność BACKFILL)
+    end
+  end
+  Svc --> H : SaveResult {Subscription, Backfilled}
+  H --> SApi : 201 Created (saveResultDTO)
+  SApi --> Page : SaveResult
+  Page --> U : toast "Dodano" i szczegóły subskrypcji
+end
+@enduml

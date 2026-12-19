@@ -4,158 +4,76 @@ skinparam packageStyle rectangle
 skinparam shadowing false
 hide empty members
 
-package "frontend/src  (SPA - React 19 + TypeScript + Vite)" #FFFFFF {
-  package "pages / components" #E0D8FA {
-    class "App" as App <<komponent React>> {
-      -view: View  (useState)
-    }
-    class "NavBar" as NavBar <<komponent React>> {
-      +props: { view, onNavigate }
-    }
-    class "LoginPage" as LoginPage <<komponent React>> {
-      -mode: 'login' | 'register'
-      -email, password, error
-      -submit(e: FormEvent)
-    }
-    class "SubscriptionsPage" as SubscriptionsPage <<komponent React>> {
-      -items: Subscription[]
-      -categories: Category[]
-      -form: FormState
-      -reload()
-      -save(input: SubscriptionInput)
-      -run(action)
-    }
-    class "SummaryPage" as SummaryPage <<komponent React>> {
-      -summary: CostSummary | null
-    }
-    class "HistoryPage" as HistoryPage <<komponent React>> {
-      -items: Payment[] | null
-      -editing: {id, amount, date} | null
-      -reload()
-      -saveEdit()
-    }
-    class "NotificationsPage" as NotificationsPage <<komponent React>> {
-      -date: string
-      -report: WorkerReport | null
-      -outbox: EmailMessage[]
-      -runWorker()
-    }
-    class "SubscriptionForm" as SubscriptionForm <<komponent React>> {
-      +props: { categories, initial?, onSubmit, onCancel }
-      -toggleCategory(id)
-      -submit(e: FormEvent)
-    }
-    class "SubscriptionTable" as SubscriptionTable <<komponent React>> {
-      +props: { items, categories, onEdit, onPause, onResume, onDelete }
-    }
-    class "CategoryBars" as CategoryBars <<komponent React>> {
-      +props: { items: CategoryCost[] }
-    }
+package "frontend/src  (React 19 + TypeScript + Vite)" #FFFFFF {
+  class "App" as App <<komponent>> {
+    lista tras: /login, /panel/…, /admin/…
+    strażnik dostępu wg roli (USER / ADMIN)
   }
-  package "auth" #E0D8FA {
-    class "AuthProvider" as AuthProvider <<komponent React, Provider>> {
-      -token: string | null  (useState)
-      -user: User | null  (useState)
-      -ready: boolean  (useState)
-      +{static} useAuth(): AuthState
-      -clearSession()
-    }
-    interface "AuthState" as AuthState <<interface, wartość kontekstu>> {
-      +user: User | null
-      +ready: boolean
-      +api: Apis
-      +login(email, password): Promise<void>
-      +register(email, password): Promise<void>
-      +logout(): Promise<void>
-      +setBaseCurrency(c): Promise<void>
-    }
-    interface "Apis" as Apis {
-      +auth: AuthApi
-      +subscriptions: SubscriptionApi
-      +analytics: AnalyticsApi
-      +dev: DevApi
-    }
+  class "RouterProvider" as Router <<komponent>> {
+    +useRouter(): RouterState
+    +matchPath(pattern, path)
   }
-  package "api" #E0D8FA {
-    class "HttpClient" as HttpClient <<Gateway>> {
-      -baseUrl: string
-      -getToken: () => string | null
-      -onUnauthorized: () => void
-      +request<T>(method, path, body?): Promise<T>
+  class "AuthProvider" as Auth <<komponent>> {
+    +user: User | null
+    +login(email, password, remember)
+    +logout()
+  }
+  class "I18nProvider" as I18n <<komponent>> {
+    +t(key, params): string
+    słownik locales/pl.ts
+  }
+
+  package "api" #E3F0FF {
+    class "HttpClient" as Http {
       +get<T>(path): Promise<T>
-      +post<T>(path, body?): Promise<T>
-      +put<T>(path, body?): Promise<T>
-      +delete(path): Promise<void>
-      +download(path, filename): Promise<void>
+      +post<T>(path, body): Promise<T>
+      +put<T>(path, body): Promise<T>
+      +delete<T>(path): Promise<T>
     }
     class "ApiError" as ApiError {
       +status: number
+      +code?: string
       +field?: string
     }
-    class "AuthApi" as AuthApi {
-      -http: HttpClient
-      +register(email, password): Promise<User>
-      +login(email, password): Promise<LoginResponse>
-      +logout(): Promise<void>
-      +me(): Promise<User>
-      +setBaseCurrency(c: Currency): Promise<User>
-    }
-    class "SubscriptionApi" as SubscriptionApi {
-      -http: HttpClient
-      +list(): Promise<Subscription[]>
-      +categories(): Promise<Category[]>
-      +create(input: SubscriptionInput): Promise<Subscription>
-      +update(id, input): Promise<Subscription>
-      +remove(id): Promise<void>
-      +pause(id): Promise<Subscription>
-      +resume(id, nextPaymentDate): Promise<Subscription>
-    }
-    class "AnalyticsApi" as AnalyticsApi {
-      -http: HttpClient
-      +summary(): Promise<CostSummary>
-      +payments(): Promise<Payment[]>
-      +updatePayment(id, amount, date): Promise<Payment>
-      +exportCsv(): Promise<void>
-    }
-    class "DevApi" as DevApi {
-      -http: HttpClient
-      +runWorker(date): Promise<WorkerReport>
-      +outbox(): Promise<EmailMessage[]>
-    }
+    class "AuthApi, AccountApi,\nSubscriptionApi, PaymentApi,\nAnalyticsApi, AdminApi, …" as Apis <<klienci REST>>
   }
-  package "types.ts" #E0D8FA {
-    class "types.ts" as types <<typy DTO (TS)>> {
-      User, Subscription, SubscriptionInput, Category,
-      Money, CostSummary, CategoryCost, Payment,
-      WorkerReport, EmailMessage, LoginResponse
-      +{static} formatMoney(m: Money): string
-      +{static} formatDate(iso: string): string
-      +{static} todayISO(offsetDays?): string
+
+  package "components" #FFF6D6 {
+    class "AppLayout" as AppLayout <<komponent>> {
+      menu boczne, powiadomienia, menu konta
     }
+    class "SubscriptionForm" as Form <<komponent>>
+    class "CatalogPicker" as Picker <<komponent>>
+    class "SharingEditor" as Sharing <<komponent>>
+    class "Invitations" as Invites <<komponent>>
+    class "Wykresy\n(BarChart, DonutChart)" as Charts <<komponent>>
+  }
+
+  package "pages" #E2F5E6 {
+    class "public: Login, Register, ResetPassword" as PubPages <<strony>>
+    class "/panel: Dashboard, Subscriptions, SubscriptionEditor,\nSubscriptionDetails, Calendar, Analytics, History,\nNotifications, Settings, Support" as AppPages <<strony>>
+    class "/admin: Dashboard, Users, Support, Categories,\nCatalog, Currencies, Logs, Email" as AdminPages <<strony>>
   }
 }
 
-App *-- "1" NavBar
-App *-- "0..1" LoginPage
-App *-- "0..1" SubscriptionsPage
-App *-- "0..1" SummaryPage
-App *-- "0..1" HistoryPage
-App *-- "0..1" NotificationsPage
-SubscriptionsPage *-- "0..1" SubscriptionForm
-SubscriptionsPage *-- "1" SubscriptionTable
-SummaryPage *-- "1" CategoryBars
-AuthProvider ..|> AuthState : value
-AuthProvider *-- "1" Apis : api
-Apis --> AuthApi
-Apis --> SubscriptionApi
-Apis --> AnalyticsApi
-Apis --> DevApi
-AuthApi o-- "1" HttpClient : http
-SubscriptionApi o-- "1" HttpClient : http
-AnalyticsApi o-- "1" HttpClient : http
-DevApi o-- "1" HttpClient : http
-HttpClient ..> ApiError : «throw»
-SubscriptionsPage ..> AuthState : useAuth()
-App ..> AuthState : useAuth()
+App --> Router
+App --> Auth
+App --> I18n
+App ..> PubPages
+App ..> AppPages
+App ..> AdminPages
+AppPages --> AppLayout
+AdminPages --> AppLayout
+Auth --> Apis
+PubPages ..> Apis
+AppPages ..> Apis
+AdminPages ..> Apis
+Apis --> Http
+Http ..> ApiError : «throw»
+AppPages ..> Form
+AppPages ..> Invites
+AppPages ..> Charts
+Form ..> Picker
+Form ..> Sharing
 
 @enduml

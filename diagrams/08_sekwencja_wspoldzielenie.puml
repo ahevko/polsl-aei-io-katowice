@@ -1,0 +1,63 @@
+@startuml
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+autonumber
+
+actor "Właściciel" as O
+actor "Uczestnik" as M
+box "Warstwa prezentacji - SPA" #EEF2FF
+  participant ":SubscriptionEditorPage" as Page
+  participant ":Invitations" as Inv
+  participant ":SubscriptionApi" as SApi
+end box
+box "Warstwa prezentacji - REST API" #E3F0FF
+  participant ":SubscriptionHandler" as H
+end box
+box "Warstwa logiki biznesowej" #FFF6D6
+  participant ":SubscriptionService" as Svc
+  participant "domain.Subscription" as Sub
+  participant ":NotificationService" as Notif
+end box
+box "Warstwa dostępu do danych" #E2F5E6
+  participant ":UserRepository" as URepo
+  participant ":SubscriptionRepository" as Repo
+end box
+
+== Udostępnienie (albo zmiana kosztów) ==
+O -> Page : wpisuje e-maile i udziały w %, klika "Zapisz"
+Page -> SApi : update(id, input)
+SApi -> H : PUT /api/subscriptions/{id}
+H -> Svc : Update(ctx, userID, id, in)
+loop dla każdego uczestnika
+  Svc -> URepo : GetByEmail(ctx, email)
+end
+Svc -> Sub : SetShares(ownerShare, members, now): ShareChange
+alt nieznany e-mail (GetByEmail) albo suma udziałów różna od 100% (SetShares)
+  Svc --> H : ValidationError
+  H --> SApi : 400 {field, reason}
+  SApi --> Page : ApiError
+  Page --> O : komunikat przy polu
+else poprawny podział
+  opt zmiana ceny/cyklu (CostChanged) albo udziałów
+    Svc -> Sub : RequestReacceptance(only, except, skip, now)
+  end
+  Svc -> Repo : Update(ctx, sub)
+  Svc -> Notif : NotifyAbout(ctx, u, subID, SHARING, ...)\n"Zaproszenie" / "zaakceptuj ponownie"
+  H --> SApi : 200 saveResultDTO {reaccept}
+  SApi --> Page : SaveResult
+  Page --> O : toast (ile osób musi zaakceptować ponownie)
+end
+
+== Odpowiedź na zaproszenie ==
+M -> Inv : wybiera swoje kategorie, klika "Przyjmij" / "Odrzuć"
+Inv -> SApi : respond(id, accept, categoryIds)
+SApi -> H : POST /api/subscriptions/{id}/respond
+H -> Svc : Respond(ctx, userID, id, accept, categoryIDs)
+Svc -> Sub : Respond(userID, accept, categories, now)
+Svc -> Repo : Update(ctx, sub)
+Svc -> Notif : NotifyAbout(ctx, właściciel, subID, SHARING, ...)\n"akceptuje" / "odrzuca"
+H --> SApi : 200 subscriptionDTO
+SApi --> Inv : subskrypcja
+Inv --> M : toast; przyjęta subskrypcja na liście\ni w statystykach (w wysokości udziału)
+@enduml

@@ -74,7 +74,7 @@ export function AdminDashboardPage() {
             </div>
             <div>
               <dt>{t('admin.dashboard.email')}</dt>
-              <dd>{s.emailMode === 'smtp' ? t('admin.dashboard.smtp') : t('admin.dashboard.simulator')}</dd>
+              <dd>{t('admin.dashboard.simulator')}</dd>
             </div>
             <div>
               <dt>{t('admin.dashboard.rates')}</dt>
