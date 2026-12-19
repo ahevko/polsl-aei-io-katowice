@@ -25,10 +25,12 @@ type config struct {
 	SecureCookies  bool
 	TrustProxy     bool
 	WorkerInterval time.Duration
-	Rates          string // simulator | off
+	Rates          string // nbp | simulator | off
 	AdminEmail     string
 	AdminPassword  string
 	SeedDemo       bool
+	PricingURL     string
+	PricingKey     string
 }
 
 func env(key, def string) string {
@@ -55,10 +57,13 @@ func loadConfig() config {
 	flag.BoolVar(&c.SecureCookies, "secure-cookies", envBool("SECURE_COOKIES", false), "ciasteczka tylko przez HTTPS (SECURE_COOKIES)")
 	flag.BoolVar(&c.TrustProxy, "trust-proxy", envBool("TRUST_PROXY", false), "serwer za reverse proxy - ufaj X-Forwarded-For (TRUST_PROXY)")
 	flag.DurationVar(&c.WorkerInterval, "worker-interval", time.Hour, "co ile uruchamiać Workera")
-	flag.StringVar(&c.Rates, "rates", env("RATES_SOURCE", "simulator"), "źródło kursów walut: simulator albo off (RATES_SOURCE)")
+	flag.StringVar(&c.Rates, "rates", env("RATES_SOURCE", "nbp"), "źródło kursów walut: nbp, simulator albo off (RATES_SOURCE)")
 	flag.StringVar(&c.AdminEmail, "admin-email", env("ADMIN_EMAIL", ""), "e-mail konta administratora tworzonego przy starcie (ADMIN_EMAIL); hasło: ADMIN_PASSWORD")
 	flag.BoolVar(&c.SeedDemo, "seed-demo", envBool("SEED_DEMO", true), "konto demo@example.com z przykładowymi danymi (SEED_DEMO)")
+	flag.StringVar(&c.PricingURL, "pricing-url", env("PRICING_API_URL", ""),
+		"adres Pricing API z cenami referencyjnymi katalogu; pusty = brak (PRICING_API_URL); klucz: PRICING_API_KEY")
 	flag.Parse()
+	c.PricingKey = os.Getenv("PRICING_API_KEY")
 	c.AdminPassword = os.Getenv("ADMIN_PASSWORD")
 	return c
 }

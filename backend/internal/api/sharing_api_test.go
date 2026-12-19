@@ -72,3 +72,27 @@ func TestSharingOverHTTP(t *testing.T) {
 	}
 
 }
+
+func TestCatalogOverHTTP(t *testing.T) {
+	e := newEnv(t)
+	ala := e.register("ala@example.com")
+	var list []map[string]any
+	if st := ala.status("GET", "/api/catalog", nil, &list); st != http.StatusOK || len(list) < 15 {
+		t.Fatalf("katalog dla formularza: %d %d", st, len(list))
+	}
+	if st := ala.status("GET", "/api/admin/catalog", nil, nil); st != http.StatusForbidden {
+		t.Fatal("katalog administratora tylko dla roli ADMIN")
+	}
+	adm := e.client()
+	if st := adm.status("POST", "/api/auth/login", map[string]any{"email": "root@example.com", "password": "Silne-haslo-2026"}, nil); st != http.StatusOK {
+		t.Fatalf("logowanie administratora: %d", st)
+	}
+	if st := adm.status("GET", "/api/admin/catalog", nil, &list); st != http.StatusOK || len(list) == 0 {
+		t.Fatalf("katalog administratora: %d", st)
+	}
+	var errBody map[string]any
+	if st := adm.status("GET", "/api/admin/catalog/reference", nil, &errBody); st != http.StatusServiceUnavailable ||
+		errBody["code"] != "reference_not_configured" {
+		t.Fatalf("brak Pricing API: %d %v", st, errBody)
+	}
+}

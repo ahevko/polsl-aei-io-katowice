@@ -23,6 +23,7 @@ type Dependencies struct {
 	Search        *service.SubscriptionSearchService
 	Categories    *service.CategoryService
 	PlanTypes     *service.PlanTypeService
+	Catalog       *service.CatalogService
 	Currencies    *service.CurrencyService
 	Analytics     *service.AnalyticsService
 	Reports       *service.ReportService
@@ -58,11 +59,13 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	subs := &SubscriptionHandler{subs: d.Subscriptions, search: d.Search}
 	dict := &DictionaryHandler{categories: d.Categories, currencies: d.Currencies}
 	mine := &PersonalDictionaryHandler{categories: d.Categories, types: d.PlanTypes}
+	cat := &CatalogHandler{catalog: d.Catalog}
 	an := &AnalyticsHandler{analytics: d.Analytics, reports: d.Reports}
 	pay := &PaymentHandler{history: d.History}
 	notif := &NotificationHandler{notifications: d.Notifications}
 	sup := &SupportHandler{support: d.Support}
-	adm := &AdminHandler{admin: d.Admin, support: d.Support, events: d.Events, outbox: d.EmailOutbox}
+	adm := &AdminHandler{admin: d.Admin, categories: d.Categories, currencies: d.Currencies, support: d.Support,
+		events: d.Events, outbox: d.EmailOutbox}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
@@ -90,7 +93,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("GET /api/me/notifications", user(auth.GetNotifications))
 	mux.HandleFunc("PUT /api/me/notifications", user(auth.UpdateNotifications))
 
-	// Słowniki: kategorie (systemowe + własne), typy subskrypcji, waluty
+	// Słowniki: kategorie (systemowe + własne), typy subskrypcji, waluty, katalog usług
 	mux.HandleFunc("GET /api/categories", user(dict.Categories))
 	mux.HandleFunc("POST /api/categories", user(mine.CreateCategory))
 	mux.HandleFunc("PUT /api/categories/{id}", user(mine.UpdateCategory))
@@ -100,6 +103,7 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("PUT /api/plan-types/{id}", user(mine.RenameType))
 	mux.HandleFunc("DELETE /api/plan-types/{id}", user(mine.DeleteType))
 	mux.HandleFunc("GET /api/currencies", user(dict.Currencies))
+	mux.HandleFunc("GET /api/catalog", user(cat.List))
 
 	// Subskrypcje (diagram "Zarządzanie subskrypcjami")
 	mux.HandleFunc("GET /api/subscriptions", user(subs.List))
@@ -135,6 +139,21 @@ func NewRouter(d Dependencies, opt Options) http.Handler {
 	mux.HandleFunc("GET /api/admin/users", admin(adm.Users))
 	mux.HandleFunc("POST /api/admin/users/{id}/block", admin(adm.setBlocked(true)))
 	mux.HandleFunc("POST /api/admin/users/{id}/unblock", admin(adm.setBlocked(false)))
+	mux.HandleFunc("GET /api/admin/categories", admin(adm.Categories))
+	mux.HandleFunc("POST /api/admin/categories", admin(adm.CreateCategory))
+	mux.HandleFunc("PUT /api/admin/categories/{id}", admin(adm.UpdateCategory))
+	mux.HandleFunc("DELETE /api/admin/categories/{id}", admin(adm.DeleteCategory))
+	mux.HandleFunc("GET /api/admin/catalog", admin(cat.AdminList))
+	mux.HandleFunc("POST /api/admin/catalog", admin(cat.Create))
+	mux.HandleFunc("GET /api/admin/catalog/reference", admin(cat.Reference))
+	mux.HandleFunc("POST /api/admin/catalog/import", admin(cat.ImportReference))
+	mux.HandleFunc("PUT /api/admin/catalog/{id}", admin(cat.Update))
+	mux.HandleFunc("DELETE /api/admin/catalog/{id}", admin(cat.Delete))
+	mux.HandleFunc("POST /api/admin/catalog/{id}/plans/{plan}/accept", admin(cat.AcceptReference))
+	mux.HandleFunc("GET /api/admin/currencies", admin(adm.Currencies))
+	mux.HandleFunc("POST /api/admin/currencies", admin(adm.CreateCurrency))
+	mux.HandleFunc("POST /api/admin/currencies/refresh", admin(adm.RefreshRates))
+	mux.HandleFunc("PUT /api/admin/currencies/{code}", admin(adm.UpdateCurrency))
 	mux.HandleFunc("GET /api/admin/tickets", admin(adm.Tickets))
 	mux.HandleFunc("PUT /api/admin/tickets/{id}", admin(adm.AnswerTicket))
 	mux.HandleFunc("GET /api/admin/events", admin(adm.Events))

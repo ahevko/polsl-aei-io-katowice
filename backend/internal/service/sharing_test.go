@@ -1,12 +1,14 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/pricing"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/repository"
 )
 
@@ -230,12 +232,18 @@ func TestCustomCategories(t *testing.T) {
 	if _, err := f.cats.UpdateOwn(f.ctx, ola.ID, c.ID, CategoryInput{Name: "Moja"}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal("edycja cudzej kategorii")
 	}
+	if _, err := f.cats.Update(f.ctx, "admin", c.ID, CategoryInput{Name: "Admin"}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal("administrator nie zmienia kategorii użytkowników")
+	}
 	sub := f.add(ala.ID, "CityFit", 119, "PLN", "MONTHLY", "2026-12-01", c.ID)
 	moved, err := f.cats.DeleteOwn(f.ctx, ala.ID, c.ID)
 	f.must(err)
 	got, _ := f.subs.Get(f.ctx, ala.ID, sub.ID)
 	if moved != 1 || got.CategoryIDs[0] != domain.CategoryOther {
 		t.Fatalf("po usunięciu kategorii: %d %v", moved, got.CategoryIDs)
+	}
+	if admin, _ := f.cats.ListWithUsage(f.ctx); len(admin) != len(domain.DefaultCategories()) {
+		t.Fatal("panel administratora pokazuje tylko kategorie systemowe")
 	}
 }
 
@@ -271,3 +279,72 @@ func TestPlanTypes(t *testing.T) {
 }
 
 // --- katalog usług -------------------------------------------------------------------------
+
+type fakeRef struct {
+	snap *pricing.Snapshot
+	err  error
+}
+
+func (r *fakeRef) Get(context.Context, bool) (*pricing.Snapshot, error) { return r.snap, r.err }
+
+func TestCatalogWithReference(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.catalog.Reference(f.ctx, false); !errors.Is(err, pricing.ErrNotConfigured) {
+		t.Fatalf("brak źródła: %v", err)
+	}
+	f.must(f.catalog.EnsureSeed(f.ctx))
+	list, _ := f.catalog.List(f.ctx)
+	if len(list) < 15 {
+		t.Fatalf("katalog startowy: %d", len(list))
+	}
+	ref := &fakeRef{snap: &pricing.Snapshot{FetchedAt: f.clock.t, Services: []pricing.Service{
+		{ID: "netflix", Name: "Netflix", Plans: []pricing.Plan{{ID: "standard", Name: "Standard", Cycle: domain.Monthly,
+			Prices: []pricing.Price{{Country: "PL", Amount: domain.Money{Minor: 5300, Currency: domain.PLN}, VerifiedAt: f.clock.t, Origin: "scraper"}}}}},
+		{ID: "tidal", Name: "Tidal", Category: "music", Website: "tidal.com", Plans: []pricing.Plan{{ID: "individual", Name: "Individual",
+			Cycle: domain.Monthly, Prices: []pricing.Price{{Country: "US", Amount: domain.Money{Minor: 1099, Currency: domain.USD}}}}}},
+	}}}
+	f.catalog.ref = ref
+	view, err := f.catalog.Reference(f.ctx, false)
+	f.must(err)
+	var std *PriceComparison
+	for i, p := range view.Prices {
+		if p.EntryID == "netflix" && p.PlanID == "standard" && p.Currency == domain.PLN {
+			std = &view.Prices[i]
+		}
+	}
+	if std == nil || std.Catalog.Minor != 4900 || std.Reference.Amount.Minor != 5300 {
+		t.Fatalf("porównanie cen: %+v", std)
+	}
+	if len(view.NewServices) != 1 || view.NewServices[0].ID != "tidal" {
+		t.Fatalf("nowe usługi: %+v", view.NewServices)
+	}
+	e, err := f.catalog.AcceptReference(f.ctx, "admin", "netflix", "standard", domain.PLN)
+	f.must(err)
+	if m, _ := findPlan(e, "standard").Price(domain.PLN); m.Minor != 5300 {
+		t.Fatal("przyjęta cena referencyjna")
+	}
+	if m, _ := findPlan(e, "standard").Price(domain.EUR); m.Minor != 1399 {
+		t.Fatal("cena w innej walucie bez zmian")
+	}
+	imp, err := f.catalog.ImportReference(f.ctx, "admin", "tidal")
+	f.must(err)
+	if imp.Active || imp.CategoryID != "music" || len(imp.Plans) != 1 {
+		t.Fatalf("zaimportowana usługa (ukryta do sprawdzenia): %+v", imp)
+	}
+	if _, err := f.catalog.ImportReference(f.ctx, "admin", "tidal"); reason(err) != "catalog_exists" {
+		t.Fatal("ponowny import")
+	}
+	ref.err, ref.snap = errors.New("timeout"), nil
+	if _, err := f.catalog.Reference(f.ctx, true); !errors.Is(err, ErrReferenceUnavailable) {
+		t.Fatalf("niedostępne źródło: %v", err)
+	}
+	// edycja w panelu: cena zatwierdzona przez administratora
+	_, err = f.catalog.Save(f.ctx, "admin", CatalogInput{ID: "netflix", Name: "Netflix", Website: "netflix.com", CategoryID: "streaming",
+		Active: true, Plans: []CatalogPlanInput{{ID: "standard", Name: "Standard", Cycle: "MONTHLY", ExternalRef: "netflix/standard",
+			Prices: map[domain.Currency]float64{domain.PLN: 52.99}}}})
+	f.must(err)
+	got, _ := f.repos.Catalog.Get(f.ctx, "netflix")
+	if m, _ := got.Plans[0].Price(domain.PLN); len(got.Plans) != 1 || m.Minor != 5299 {
+		t.Fatalf("zapis administratora: %+v", got.Plans)
+	}
+}

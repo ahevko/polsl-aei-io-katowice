@@ -142,6 +142,16 @@ type categoryRequest struct {
 	Position     *int              `json:"position"`
 }
 
+type currencyCreateRequest struct {
+	Code string  `json:"code"`
+	Rate float64 `json:"rate"`
+}
+
+type currencyUpdateRequest struct {
+	Rate   *float64 `json:"rate"`
+	Active *bool    `json:"active"`
+}
+
 func parseDate(field, s string) (time.Time, error) {
 	t, err := time.Parse(dateLayout, s)
 	if err != nil {

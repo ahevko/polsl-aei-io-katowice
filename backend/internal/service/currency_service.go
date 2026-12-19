@@ -113,6 +113,45 @@ func (s *CurrencyService) RequireAvailable(ctx context.Context, code domain.Curr
 	return err
 }
 
+// Add - administrator dodaje walutę z kursem.
+func (s *CurrencyService) Add(ctx context.Context, actor, code string, rate float64) (*domain.CurrencyRate, error) {
+	c, err := domain.NewCurrencyRate(code, rate, s.clock.Now())
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.Add(ctx, *c); err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return nil, domain.NewConflict("currency_exists", "waluta już jest w słowniku")
+		}
+		return nil, err
+	}
+	s.changed(ctx, actor, "dodano walutę %s (kurs %.4f)", c.Code, c.RatePLN)
+	return c, nil
+}
+
+// Update - zmiana kursu (rate > 0) i/lub dostępności waluty.
+func (s *CurrencyService) Update(ctx context.Context, actor string, code domain.Currency, rate *float64, active *bool) (*domain.CurrencyRate, error) {
+	c, err := s.repo.Get(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	if rate != nil {
+		if err := c.SetRate(*rate, domain.RateSourceManual, s.clock.Now()); err != nil {
+			return nil, err
+		}
+	}
+	if active != nil {
+		if err := c.SetActive(*active); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.repo.Update(ctx, c); err != nil {
+		return nil, err
+	}
+	s.changed(ctx, actor, "zmieniono walutę %s: kurs %.4f, aktywna=%v", c.Code, c.RatePLN, c.Active)
+	return &c, nil
+}
+
 // CanRefresh - czy skonfigurowano zewnętrzne API kursów.
 func (s *CurrencyService) CanRefresh() bool { return s.fetcher != nil }
 
@@ -180,4 +219,11 @@ func (s *CurrencyService) LastUpdate(ctx context.Context) (time.Time, error) {
 		}
 	}
 	return last, nil
+}
+
+func (s *CurrencyService) changed(ctx context.Context, actor, format string, args ...any) {
+	if s.cache != nil {
+		s.cache.Invalidate()
+	}
+	s.events.Info(ctx, EventAdminAction, actor, format, args...)
 }

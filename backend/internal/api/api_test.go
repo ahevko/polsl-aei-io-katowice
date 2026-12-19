@@ -48,12 +48,16 @@ func newEnv(t *testing.T) *env {
 	cats := service.NewCategoryService(repos.Categories, repos.Subscriptions, events)
 	notifs := service.NewNotificationService(repos.Subscriptions, repos.Users, repos.Notifications, outbox, events, clock)
 	types := service.NewPlanTypeService(repos.PlanTypes, clock)
+	catalog := service.NewCatalogService(repos.Catalog, repos.Categories, nil, events, clock)
 	worker := service.NewBillingWorker(repos, notifs, curr, sessions, events, clock, logger)
 	support := service.NewSupportService(repos.Tickets, repos.Users, notifs, events, clock)
 	if err := curr.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := cats.EnsureDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.EnsureSeed(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := auth.EnsureAdmin(ctx, "root@example.com", "Silne-haslo-2026"); err != nil {
@@ -68,7 +72,8 @@ func newEnv(t *testing.T) *env {
 		Auth: auth, Accounts: service.NewAccountService(repos, hasher, sessions, security.NewResetCodeStore(time.Minute), outbox, curr, events, clock),
 		Sessions: sessions, Subscriptions: service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, repos.Users,
 			types, curr, notifs, clock), PlanTypes: types,
-		Search: service.NewSubscriptionSearchService(repos.Subscriptions, conv), Categories: cats, Currencies: curr,
+		Catalog: catalog,
+		Search:  service.NewSubscriptionSearchService(repos.Subscriptions, conv), Categories: cats, Currencies: curr,
 		Analytics:     service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, conv, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, conv, clock),
 		History:       service.NewPaymentHistoryService(repos.Payments, repos.Subscriptions, repos.Users, curr, conv, clock),

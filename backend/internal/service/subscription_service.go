@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
@@ -390,6 +391,12 @@ type CategoryInput struct {
 	Position     *int
 }
 
+// CategoryUsage - kategoria z liczbą subskrypcji (panel administratora).
+type CategoryUsage struct {
+	domain.Category
+	Subscriptions int
+}
+
 // CategoryService - słownik kategorii (WF-04) oraz UC "Zarządzaj
 // kategoriami domyślnymi" (administrator).
 type CategoryService struct {
@@ -405,6 +412,23 @@ func NewCategoryService(categories repository.CategoryRepository, subs repositor
 // List zwraca kategorie dostępne dla użytkownika: systemowe i jego własne.
 func (s *CategoryService) List(ctx context.Context, userID string) ([]domain.Category, error) {
 	return s.categories.List(ctx, userID)
+}
+
+// ListWithUsage - kategorie systemowe z liczbą przypisanych subskrypcji.
+func (s *CategoryService) ListWithUsage(ctx context.Context) ([]CategoryUsage, error) {
+	cats, err := s.categories.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CategoryUsage, 0, len(cats))
+	for _, c := range cats {
+		n, err := s.subs.CountByCategory(ctx, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, CategoryUsage{Category: c, Subscriptions: n})
+	}
+	return out, nil
 }
 
 // EnsureDefaults zasila słownik kategoriami domyślnymi (start systemu) i
@@ -430,6 +454,73 @@ func (s *CategoryService) EnsureDefaults(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// Create - administrator dodaje kategorię (identyfikator powstaje z nazwy).
+func (s *CategoryService) Create(ctx context.Context, actor string, in CategoryInput) (*domain.Category, error) {
+	base := domain.SlugFromName(in.Name)
+	if len(base) < 2 {
+		base = "kategoria"
+	}
+	c := domain.Category{ID: base, Name: in.Name, Translations: in.Translations, Color: in.Color, Position: 50}
+	if in.Position != nil {
+		c.Position = *in.Position
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	for i := 2; ; i++ {
+		err := s.categories.Add(ctx, c)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, domain.ErrConflict) || i > 20 {
+			return nil, err
+		}
+		c.ID = fmt.Sprintf("%s-%d", base, i)
+	}
+	s.events.Info(ctx, EventAdminAction, actor, "dodano kategorię %q (%s)", c.Name, c.ID)
+	return &c, nil
+}
+
+// Update - zmiana nazwy, tłumaczeń, koloru lub kolejności kategorii.
+func (s *CategoryService) Update(ctx context.Context, actor, id string, in CategoryInput) (*domain.Category, error) {
+	c, err := s.system(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	c.Name, c.Translations, c.Color = in.Name, in.Translations, in.Color
+	if in.Position != nil {
+		c.Position = *in.Position
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	if err := s.categories.Update(ctx, c); err != nil {
+		return nil, err
+	}
+	s.events.Info(ctx, EventAdminAction, actor, "zmieniono kategorię %s", c.ID)
+	return &c, nil
+}
+
+// Delete usuwa kategorię; jej subskrypcje trafiają do kategorii "Inne".
+func (s *CategoryService) Delete(ctx context.Context, actor, id string) (int, error) {
+	c, err := s.system(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	if c.IsProtected() {
+		return 0, domain.NewValidationError("id", "category_protected", "kategorii \"Inne\" nie można usunąć", nil)
+	}
+	moved, err := s.subs.ReassignCategory(ctx, id, domain.CategoryOther)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.categories.Delete(ctx, id); err != nil {
+		return moved, err
+	}
+	s.events.Info(ctx, EventAdminAction, actor, "usunięto kategorię %s (przeniesiono %d subskrypcji do \"Inne\")", id, moved)
+	return moved, nil
 }
 
 // system - kategoria systemowa (administrator nie zmienia kategorii

@@ -49,6 +49,7 @@ type fixture struct {
 	history  *PaymentHistoryService
 	notifs   *NotificationService
 	types    *PlanTypeService
+	catalog  *CatalogService
 	worker   *BillingWorker
 	support  *SupportService
 	admin    *AdminService
@@ -72,6 +73,7 @@ func newFixture(t *testing.T) *fixture {
 	f.notifs = NewNotificationService(f.repos.Subscriptions, f.repos.Users, f.repos.Notifications, f.email, f.events, f.clock)
 	f.types = NewPlanTypeService(f.repos.PlanTypes, f.clock)
 	f.subs = NewSubscriptionService(f.repos.Subscriptions, f.repos.Categories, f.repos.Payments, f.repos.Users, f.types, f.curr, f.notifs, f.clock)
+	f.catalog = NewCatalogService(f.repos.Catalog, f.repos.Categories, nil, f.events, f.clock)
 	f.search = NewSubscriptionSearchService(f.repos.Subscriptions, conv)
 	f.analyt = NewAnalyticsService(f.repos.Subscriptions, f.repos.Users, f.repos.Categories, conv, f.clock)
 	f.report = NewReportService(f.repos.Subscriptions, f.repos.Payments, f.repos.Users, f.repos.Categories, conv, f.clock)
@@ -320,7 +322,19 @@ func TestSubscriptionRules(t *testing.T) {
 		t.Fatal("cudza subskrypcja niewidoczna")
 	}
 	f.must(f.subs.Delete(f.ctx, u.ID, s.ID))
+	// waluta wyłączona przez administratora: nowa subskrypcja - nie, edycja istniejącej - tak
 	usd := f.add(u.ID, "iCloud", 2.99, "USD", "MONTHLY", "2026-12-01", "cloud")
+	off := false
+	_, err := f.curr.Update(f.ctx, "admin", domain.USD, nil, &off)
+	f.must(err)
+	if _, err := f.subs.Create(f.ctx, u.ID, SubscriptionInput{Name: "X", Amount: 1, Currency: "USD", Cycle: "MONTHLY",
+		NextPaymentDate: day("2026-12-01"), CategoryIDs: []string{"cloud"}}); reason(err) != "currency_unavailable" {
+		t.Fatalf("nieaktywna waluta: %v", err)
+	}
+	if _, err := f.subs.Update(f.ctx, u.ID, usd.ID, SubscriptionInput{Name: "iCloud+", Amount: 3.99, Currency: "USD", Cycle: "MONTHLY",
+		NextPaymentDate: day("2026-12-01")}); err != nil {
+		t.Fatalf("edycja w dotychczasowej walucie: %v", err)
+	}
 	// wznowienie z datą z przeszłości nie dopisuje płatności za okres wstrzymania
 	_, _ = f.subs.Pause(f.ctx, u.ID, usd.ID)
 	r, err := f.subs.Resume(f.ctx, u.ID, usd.ID, day("2026-10-01"))
@@ -513,6 +527,67 @@ func TestReport(t *testing.T) {
 }
 
 // --- administracja -------------------------------------------------------------------
+
+func TestCategoriesAdmin(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	c, err := f.cats.Create(f.ctx, "admin", CategoryInput{Name: "Gry wideo", Translations: map[string]string{"en": "Video games"}, Color: "#336699"})
+	f.must(err)
+	c2, _ := f.cats.Create(f.ctx, "admin", CategoryInput{Name: "Gry wideo"})
+	if c.ID != "gry-wideo" || c2.ID != "gry-wideo-2" {
+		t.Fatalf("identyfikatory: %s %s", c.ID, c2.ID)
+	}
+	s := f.add(u.ID, "Game Pass", 59, "PLN", "MONTHLY", "2026-12-01", c.ID)
+	usage, _ := f.cats.ListWithUsage(f.ctx)
+	for _, x := range usage {
+		if x.ID == c.ID && x.Subscriptions != 1 {
+			t.Fatal("licznik użycia")
+		}
+	}
+	moved, err := f.cats.Delete(f.ctx, "admin", c.ID)
+	if err != nil || moved != 1 {
+		t.Fatalf("usunięcie: %d %v", moved, err)
+	}
+	got, _ := f.repos.Subscriptions.GetByID(f.ctx, s.ID)
+	if got.CategoryIDs[0] != domain.CategoryOther {
+		t.Fatal("subskrypcja w kategorii Inne")
+	}
+	if _, err := f.cats.Delete(f.ctx, "admin", domain.CategoryOther); reason(err) != "category_protected" {
+		t.Fatal("Inne chronione")
+	}
+}
+
+func TestCurrenciesAdmin(t *testing.T) {
+	f := newFixture(t)
+	u := f.user("ala@example.com")
+	_, err := f.curr.Add(f.ctx, "admin", "gbp", 5)
+	f.must(err)
+	if _, err := f.curr.Add(f.ctx, "admin", "GBP", 5); reason(err) != "currency_exists" {
+		t.Fatal("duplikat waluty")
+	}
+	f.add(u.ID, "Times", 10, "GBP", "MONTHLY", "2026-12-01", "other")
+	s, _ := f.analyt.Summary(f.ctx, u.ID, AnalyticsOptions{})
+	if s.MonthlyTotal.Minor != 5000 {
+		t.Fatalf("przeliczenie nowej waluty: %v", s.MonthlyTotal)
+	}
+	rate := 6.0
+	_, err = f.curr.Update(f.ctx, "admin", "GBP", &rate, nil)
+	f.must(err)
+	if s, _ = f.analyt.Summary(f.ctx, u.ID, AnalyticsOptions{}); s.MonthlyTotal.Minor != 6000 {
+		t.Fatal("zmiana kursu unieważnia cache")
+	}
+	res, err := f.curr.Refresh(f.ctx, "admin")
+	if err != nil || len(res.Updated) != 3 {
+		t.Fatalf("aktualizacja z API: %+v %v", res, err)
+	}
+	if s, _ = f.analyt.Summary(f.ctx, u.ID, AnalyticsOptions{}); s.MonthlyTotal.Minor != 4950 {
+		t.Fatalf("kurs z API: %v", s.MonthlyTotal)
+	}
+	active, _ := f.curr.Active(f.ctx)
+	if active[0].Code != domain.PLN || len(active) != 4 {
+		t.Fatalf("aktywne waluty: %+v", active)
+	}
+}
 
 func TestSupport(t *testing.T) {
 	f := newFixture(t)

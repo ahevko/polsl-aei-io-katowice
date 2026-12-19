@@ -18,6 +18,7 @@ import (
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/currency"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/domain"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/notify"
+	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/pricing"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/security"
 	"github.com/ahevko/polsl-aei-io-katowice/backend/internal/service"
 )
@@ -49,7 +50,10 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	events := service.NewEventLog(repos.Events, clock, logger)
 	rates := currency.NewCachedRateProvider(currency.NewDictionaryProvider(repos.Currencies), 30*time.Minute)
 	var fetcher currency.RateFetcher
-	if cfg.Rates == "simulator" {
+	switch cfg.Rates {
+	case "nbp":
+		fetcher = currency.NewNBPClient()
+	case "simulator":
 		fetcher = currency.NewExchangeAPISimulator()
 	}
 
@@ -70,6 +74,11 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 	planTypes := service.NewPlanTypeService(repos.PlanTypes, clock)
 	subs := service.NewSubscriptionService(repos.Subscriptions, repos.Categories, repos.Payments, repos.Users, planTypes, currencies,
 		notifications, clock)
+	var refSource pricing.Source // ceny referencyjne katalogu (osobny projekt Pricing API)
+	if c := pricing.NewClient(cfg.PricingURL, cfg.PricingKey); c != nil {
+		refSource = c
+	}
+	catalog := service.NewCatalogService(repos.Catalog, repos.Categories, pricing.NewCached(refSource, time.Hour), events, clock)
 	worker := service.NewBillingWorker(repos, notifications, currencies, sessions, events, clock, logger)
 	support := service.NewSupportService(repos.Tickets, repos.Users, notifications, events, clock)
 	admin := service.NewAdminService(repos, sessions, worker, currencies, events, clock, service.SystemInfo{
@@ -79,6 +88,9 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		return err
 	}
 	if err := categories.EnsureDefaults(ctx); err != nil {
+		return err
+	}
+	if err := catalog.EnsureSeed(ctx); err != nil {
 		return err
 	}
 	if cfg.AdminEmail != "" {
@@ -101,7 +113,7 @@ func run(ctx context.Context, cfg config, logger *log.Logger) error {
 		staticPath = ""
 	}
 	handler := api.NewRouter(api.Dependencies{
-		Auth: authSvc, Accounts: accounts, Sessions: sessions, Subscriptions: subs, PlanTypes: planTypes,
+		Auth: authSvc, Accounts: accounts, Sessions: sessions, Subscriptions: subs, PlanTypes: planTypes, Catalog: catalog,
 		Search: service.NewSubscriptionSearchService(repos.Subscriptions, converter), Categories: categories,
 		Currencies: currencies, Analytics: service.NewAnalyticsService(repos.Subscriptions, repos.Users, repos.Categories, converter, clock),
 		Reports:       service.NewReportService(repos.Subscriptions, repos.Payments, repos.Users, repos.Categories, converter, clock),
