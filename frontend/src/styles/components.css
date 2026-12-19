@@ -425,6 +425,10 @@ input[type='file']::file-selector-button {
   color: var(--muted);
 }
 
+.text-danger {
+  color: var(--danger);
+}
+
 /* przełącznik */
 .switch,
 .switch-row {

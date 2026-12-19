@@ -563,7 +563,7 @@
 .upcoming {
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
   gap: var(--sp-2);
 }
 
@@ -583,6 +583,7 @@
 
 .upcoming-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-width: 0;
 }
@@ -598,6 +599,11 @@
 
 .upcoming-main a:hover {
   text-decoration: underline;
+}
+
+.upcoming-main .due {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .upcoming li > .amount {
@@ -710,6 +716,10 @@
   min-width: 200px;
 }
 
+.subs-table td.num {
+  white-space: nowrap;
+}
+
 .sub-cards {
   list-style: none;
   display: grid;
@@ -747,6 +757,7 @@
 
 .sub-card-head > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
 }
@@ -1148,6 +1159,7 @@
 
 .day-list li > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-width: 0;
 }
@@ -1312,6 +1324,7 @@ tr.editing input {
 
 .notif-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   flex: 1;
   min-width: 0;
@@ -1410,6 +1423,7 @@ tr.editing input {
 
 .session-list li > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-width: 0;
   gap: 2px;
@@ -1660,6 +1674,7 @@ tr.editing input {
 
 .share-person {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
 }
@@ -1812,8 +1827,17 @@ tr.editing input {
   gap: var(--sp-2);
 }
 
+.page-header + .alert {
+  align-items: center;
+  margin-bottom: var(--sp-4);
+}
+
+.page-header + .alert > .icon {
+  margin-top: 0;
+}
+
 .cover-toggle {
-  margin: calc(var(--sp-2) * -1) 0 var(--sp-4);
+  margin: 0 0 var(--sp-4);
   font-size: var(--fs-sm);
 }
 
@@ -1923,6 +1947,98 @@ tr.editing input {
   justify-content: start;
 }
 
+/* administracja: katalog usług */
+
+.reference-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-sm);
+}
+
+.reference-bar > div {
+  flex: 1;
+}
+
+.catalog-entry th {
+  background: var(--surface-2);
+  text-align: left;
+  font-weight: 400;
+}
+
+.catalog-entry-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.catalog-entry-actions {
+  margin-left: auto;
+  display: inline-flex;
+}
+
+.price-cell {
+  vertical-align: top;
+}
+
+.price-cell > span {
+  display: block;
+}
+
+.ref-price {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.price-cell.has-diff .ref-price {
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.fieldset {
+  margin: var(--sp-4) 0 0;
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.field-check {
+  align-self: end;
+  padding-bottom: 10px;
+}
+
+.plan-editor {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.plan-edit-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.2fr) 130px repeat(3, 100px) minmax(120px, 1fr) 36px;
+  gap: 6px;
+  align-items: center;
+}
+
+.price-input {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.price-input input {
+  min-width: 0;
+  text-align: right;
+}
+
+.plan-error {
+  grid-column: 1 / -1;
+}
+
 @media (max-width: 720px) {
   .share-row {
     grid-template-columns: 1fr 90px 36px;
@@ -1941,6 +2057,9 @@ tr.editing input {
   .invitation-cost {
     grid-column: 1 / -1;
     justify-items: start;
+  }
+  .plan-edit-row {
+    grid-template-columns: 1fr 1fr;
   }
 }
 

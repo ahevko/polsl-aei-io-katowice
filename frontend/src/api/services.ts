@@ -19,6 +19,7 @@ import type {
   PeriodReport,
   PlanType,
   RatesRefresh,
+  ReferenceView,
   SaveResult,
   SessionInfo,
   Subscription,
@@ -256,6 +257,15 @@ export interface CategoryPayload {
   position?: number
 }
 
+export interface CatalogPayload {
+  name: string
+  website: string
+  categoryId: string
+  color: string
+  active: boolean
+  plans: { id: string; name: string; cycle: string; externalRef: string; prices: Record<string, number> }[]
+}
+
 export class AdminApi {
   private readonly http: HttpClient
   constructor(http: HttpClient) {
@@ -281,6 +291,30 @@ export class AdminApi {
   }
   deleteCategory(id: string) {
     return this.http.delete<{ moved: number }>(`/admin/categories/${encodeURIComponent(id)}`)
+  }
+  catalog() {
+    return this.http.get<CatalogEntry[]>('/admin/catalog')
+  }
+  saveCatalog(id: string | null, entry: CatalogPayload) {
+    return id
+      ? this.http.put<CatalogEntry>(`/admin/catalog/${encodeURIComponent(id)}`, entry)
+      : this.http.post<CatalogEntry>('/admin/catalog', entry)
+  }
+  deleteCatalog(id: string) {
+    return this.http.delete(`/admin/catalog/${encodeURIComponent(id)}`)
+  }
+  /** Ceny referencyjne z Pricing API (pobiera je serwer - klucz API nie trafia do przeglądarki). */
+  catalogReference(refresh = false) {
+    return this.http.get<ReferenceView>('/admin/catalog/reference' + queryString({ refresh: refresh ? 1 : undefined }))
+  }
+  acceptReference(entryId: string, planId: string, currency: string) {
+    return this.http.post<CatalogEntry>(
+      `/admin/catalog/${encodeURIComponent(entryId)}/plans/${encodeURIComponent(planId)}/accept`,
+      { currency },
+    )
+  }
+  importReference(serviceId: string) {
+    return this.http.post<CatalogEntry>('/admin/catalog/import', { serviceId })
   }
   currencies() {
     return this.http.get<{ items: CurrencyRate[]; apiSource: string }>('/admin/currencies')

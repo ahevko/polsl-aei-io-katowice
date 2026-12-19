@@ -42,6 +42,7 @@ func (c *NBPClient) Fetch(ctx context.Context) (Quotes, error) {
 		return Quotes{}, err
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "SubMonitor/1.0")
 	res, err := c.HTTP.Do(req)
 	if err != nil {
 		return Quotes{}, fmt.Errorf("API NBP niedostępne: %w", err)

@@ -39,6 +39,7 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/admin/users', label: 'nav.admin.users', icon: 'users' },
   { to: '/admin/support', label: 'nav.admin.support', icon: 'message' },
   { to: '/admin/categories', label: 'nav.admin.categories', icon: 'tag' },
+  { to: '/admin/catalog', label: 'nav.admin.catalog', icon: 'layers' },
   { to: '/admin/currencies', label: 'nav.admin.currencies', icon: 'coins' },
   { to: '/admin/logs', label: 'nav.admin.logs', icon: 'file' },
   { to: '/admin/email', label: 'nav.admin.email', icon: 'mail' },

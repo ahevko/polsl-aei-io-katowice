@@ -8,6 +8,7 @@ import { AppLayout } from './components/layout/AppLayout'
 import { PublicLayout } from './components/layout/PublicLayout'
 import { Spinner } from './components/ui/Primitives'
 import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage'
+import { AdminCatalogPage } from './pages/admin/AdminCatalogPage'
 import { AdminCurrenciesPage } from './pages/admin/AdminCurrenciesPage'
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage'
 import { AdminAccountPage, AdminEmailPage, AdminLogsPage } from './pages/admin/AdminMiscPages'
@@ -57,6 +58,7 @@ const ROUTES: RouteDef[] = [
   { path: '/admin/users', access: 'admin', render: () => <AdminUsersPage /> },
   { path: '/admin/support', access: 'admin', render: () => <AdminSupportPage /> },
   { path: '/admin/categories', access: 'admin', render: () => <AdminCategoriesPage /> },
+  { path: '/admin/catalog', access: 'admin', render: () => <AdminCatalogPage /> },
   { path: '/admin/currencies', access: 'admin', render: () => <AdminCurrenciesPage /> },
   { path: '/admin/logs', access: 'admin', render: () => <AdminLogsPage /> },
   { path: '/admin/email', access: 'admin', render: () => <AdminEmailPage /> },

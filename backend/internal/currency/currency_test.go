@@ -54,6 +54,10 @@ func TestNBPClient(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+		if r.Header.Get("User-Agent") != "SubMonitor/1.0" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		_, _ = w.Write([]byte(`[{"table":"A","no":"241/A/NBP/2026","effectiveDate":"2026-12-11",
 			"rates":[{"currency":"euro","code":"EUR","mid":4.2511},{"currency":"dolar","code":"USD","mid":3.6702},{"code":"xx","mid":1}]}]`))
 	}))

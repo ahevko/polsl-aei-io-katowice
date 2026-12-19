@@ -3,6 +3,7 @@
 import { useAuth } from '../../auth/AuthContext'
 import { BudgetBar, DonutChart } from '../../components/charts/Charts'
 import { CoverToggle, useCoverOpen } from '../../components/subscriptions/CoverToggle'
+import { isVisible } from '../../components/subscriptions/Invitations'
 import { Icon } from '../../components/ui/Icon'
 import { Amount, EmptyState, ErrorBox, PageHeader, ServiceAvatar, Spinner } from '../../components/ui/Primitives'
 import { useDictionaries } from '../../hooks/useDictionaries'
@@ -24,9 +25,20 @@ export function DashboardPage() {
   const summary = useResource(() => api.analytics.summary(cover), [api, cover])
   const subs = useResource(() => api.subscriptions.list({ status: 'ACTIVE', sort: 'cost', order: 'desc' }), [api])
 
-  if (summary.loading && !summary.data) return <Spinner />
-  if (summary.error || !summary.data) return <ErrorBox message={errorMessage(summary.error, i18n)} onRetry={summary.reload} />
+  if ((summary.loading && !summary.data) || (subs.loading && !subs.data)) return <Spinner />
+  if (summary.error || !summary.data || subs.error) {
+    return (
+      <ErrorBox
+        message={errorMessage(summary.error ?? subs.error, i18n)}
+        onRetry={() => {
+          void summary.reload()
+          void subs.reload()
+        }}
+      />
+    )
+  }
   const s = summary.data
+  const billItems = (subs.data ?? []).filter(isVisible)
   const cur = s.baseCurrency
   const welcome = query.get('welcome') === '1'
   const empty = s.activeSubscriptions === 0 && s.pausedSubscriptions === 0
@@ -96,19 +108,19 @@ export function DashboardPage() {
                 <span className="receipt-sub">{t('dashboard.bill.subtitle')}</span>
               </div>
               <ul className="receipt-lines">
-                {(subs.data ?? []).slice(0, 8).map((x) => (
+                {billItems.slice(0, 8).map((x) => (
                   <li key={x.id}>
                     <Link to={`/panel/subscriptions/${x.id}`} className="receipt-name">
                       {x.name}
                     </Link>
                     <span className="receipt-dots" aria-hidden="true" />
-                    <span className="receipt-amount amount">{money(x.monthlyCost.amount, x.monthlyCost.currency)}</span>
+                    <span className="receipt-amount amount">{money(x.myMonthlyCost.amount, x.myMonthlyCost.currency)}</span>
                   </li>
                 ))}
               </ul>
-              {(subs.data?.length ?? 0) > 8 && (
+              {billItems.length > 8 && (
                 <Link to="/panel/subscriptions?status=ACTIVE&sort=cost&order=desc" className="receipt-more">
-                  {t('dashboard.bill.more', { count: (subs.data?.length ?? 0) - 8 })}
+                  {t('dashboard.bill.more', { count: billItems.length - 8 })}
                 </Link>
               )}
               <div className="receipt-total">
