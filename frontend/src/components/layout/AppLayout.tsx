@@ -34,6 +34,13 @@ export const USER_NAV_BOTTOM: NavItem[] = [
   { to: '/panel/support', label: 'nav.support', icon: 'help' },
 ]
 
+export const ADMIN_NAV: NavItem[] = [
+  { to: '/admin', label: 'nav.admin.dashboard', icon: 'activity', exact: true },
+  { to: '/admin/categories', label: 'nav.admin.categories', icon: 'tag' },
+  { to: '/admin/currencies', label: 'nav.admin.currencies', icon: 'coins' },
+]
+
+export const ADMIN_NAV_BOTTOM: NavItem[] = []
 
 function isActive(item: NavItem, path: string) {
   return item.exact ? path === item.to : path === item.to || path.startsWith(item.to + '/')
@@ -45,6 +52,7 @@ export function AppLayout({ children, variant }: { children: ReactNode; variant:
   const { user, api } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const [unread, setUnread] = useState(0)
+  const [openTickets, setOpenTickets] = useState(0)
 
   // licznik nieprzeczytanych powiadomień: przy zmianie widoku i co minutę
   const refreshCounters = useCallback(() => {
@@ -52,6 +60,11 @@ export function AppLayout({ children, variant }: { children: ReactNode; variant:
       api.notifications
         .unreadCount()
         .then((r) => setUnread(r.unread))
+        .catch(() => undefined)
+    } else {
+      api.admin
+        .stats()
+        .then((s) => setOpenTickets(s.openTickets))
         .catch(() => undefined)
     }
   }, [api, variant])
@@ -73,8 +86,10 @@ export function AppLayout({ children, variant }: { children: ReactNode; variant:
     }
   }, [refreshCounters])
 
-  const nav = USER_NAV.map((i) => (i.to === '/panel/notifications' ? { ...i, badge: unread } : i))
-  const bottom = USER_NAV_BOTTOM
+  const nav = (variant === 'user' ? USER_NAV : ADMIN_NAV).map((i) =>
+    i.to === '/panel/notifications' ? { ...i, badge: unread } : i.to === '/admin/support' ? { ...i, badge: openTickets } : i,
+  )
+  const bottom = variant === 'user' ? USER_NAV_BOTTOM : ADMIN_NAV_BOTTOM
 
   return (
     <div className={`app app-${variant}${menuOpen ? ' menu-open' : ''}`}>
@@ -86,7 +101,8 @@ export function AppLayout({ children, variant }: { children: ReactNode; variant:
           <Link to={variant === 'user' ? '/panel' : '/admin'} className="brand">
             <Logo />
           </Link>
-                  </div>
+          {variant === 'admin' && <span className="admin-flag">{t('nav.admin.flag')}</span>}
+        </div>
         <nav className="sidebar-nav">
           {nav.map((item) => (
             <SideLink key={item.to} item={item} active={isActive(item, path)} />
@@ -252,7 +268,7 @@ function UserMenu({ email, variant }: { email: string; variant: 'user' | 'admin'
       {open && (
         <div className="dropdown-panel user-panel">
           <div className="user-panel-head">
-            <span className="muted small">{variant === 'admin' ? t('nav.loggedAs') : t('nav.loggedAs')}</span>
+            <span className="muted small">{variant === 'admin' ? t('nav.admin.loggedAs') : t('nav.loggedAs')}</span>
             <span className="masked-email-text">{email}</span>
           </div>
           {variant === 'user' && (

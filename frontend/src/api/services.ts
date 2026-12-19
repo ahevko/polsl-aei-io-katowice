@@ -2,25 +2,33 @@
 import { queryString } from './httpClient'
 import type { HttpClient } from './httpClient'
 import type {
+  AdminStats,
+  AdminUser,
   Category,
   CostSummary,
   CurrencyRate,
   NotificationItem,
   NotificationSettings,
   Occurrence,
+  OutboxMessage,
+  Page,
   Payment,
   PaymentPreview,
   PaymentQuery,
   PeriodReport,
   PlanType,
+  RatesRefresh,
   SaveResult,
   SessionInfo,
   Subscription,
   SubscriptionInput,
   SubscriptionQuery,
+  SystemEvent,
   Ticket,
   TicketCategory,
+  TicketStatus,
   User,
+  WorkerInfo,
 } from './types'
 
 export class AuthApi {
@@ -243,3 +251,57 @@ export interface CategoryPayload {
   position?: number
 }
 
+export class AdminApi {
+  private readonly http: HttpClient
+  constructor(http: HttpClient) {
+    this.http = http
+  }
+  stats() {
+    return this.http.get<AdminStats>('/admin/stats')
+  }
+  users(q: string, page: number, role: '' | 'USER' | 'ADMIN') {
+    return this.http.get<Page<AdminUser>>('/admin/users' + queryString({ q, page, role }))
+  }
+  setBlocked(id: string, blocked: boolean) {
+    return this.http.post<AdminUser>(`/admin/users/${encodeURIComponent(id)}/${blocked ? 'block' : 'unblock'}`)
+  }
+  categories() {
+    return this.http.get<Category[]>('/admin/categories')
+  }
+  createCategory(c: CategoryPayload) {
+    return this.http.post<Category>('/admin/categories', c)
+  }
+  updateCategory(id: string, c: CategoryPayload) {
+    return this.http.put<Category>(`/admin/categories/${encodeURIComponent(id)}`, c)
+  }
+  deleteCategory(id: string) {
+    return this.http.delete<{ moved: number }>(`/admin/categories/${encodeURIComponent(id)}`)
+  }
+  currencies() {
+    return this.http.get<{ items: CurrencyRate[]; apiSource: string }>('/admin/currencies')
+  }
+  createCurrency(code: string, rate: number) {
+    return this.http.post<CurrencyRate>('/admin/currencies', { code, rate })
+  }
+  updateCurrency(code: string, change: { rate?: number; active?: boolean }) {
+    return this.http.put<CurrencyRate>(`/admin/currencies/${encodeURIComponent(code)}`, change)
+  }
+  refreshRates() {
+    return this.http.post<RatesRefresh>('/admin/currencies/refresh')
+  }
+  tickets(status: TicketStatus | '') {
+    return this.http.get<Ticket[]>('/admin/tickets' + queryString({ status }))
+  }
+  answerTicket(id: string, status: TicketStatus, reply: string) {
+    return this.http.put<Ticket>(`/admin/tickets/${encodeURIComponent(id)}`, { status, reply })
+  }
+  events(level: '' | 'INFO' | 'WARN' | 'ERROR') {
+    return this.http.get<SystemEvent[]>('/admin/events' + queryString({ level, limit: 300 }))
+  }
+  runWorker() {
+    return this.http.post<WorkerInfo>('/admin/worker/run')
+  }
+  outbox() {
+    return this.http.get<OutboxMessage[]>('/admin/outbox')
+  }
+}

@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { HttpClient } from '../api/httpClient'
 import {
   AccountApi,
+  AdminApi,
   AnalyticsApi,
   AuthApi,
   DictionaryApi,
@@ -28,6 +29,7 @@ export interface Apis {
   payments: PaymentApi
   notifications: NotificationApi
   support: SupportApi
+  admin: AdminApi
 }
 
 interface AuthState {
@@ -73,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       payments: new PaymentApi(http),
       notifications: new NotificationApi(http),
       support: new SupportApi(http),
+      admin: new AdminApi(http),
     }
   }, [setUser])
 

@@ -7,6 +7,9 @@ import { homeFor, useAuth } from './auth/AuthContext'
 import { AppLayout } from './components/layout/AppLayout'
 import { PublicLayout } from './components/layout/PublicLayout'
 import { Spinner } from './components/ui/Primitives'
+import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage'
+import { AdminCurrenciesPage } from './pages/admin/AdminCurrenciesPage'
+import { AdminDashboardPage } from './pages/admin/AdminDashboardPage'
 import { AnalyticsPage } from './pages/app/AnalyticsPage'
 import { CalendarPage } from './pages/app/CalendarPage'
 import { DashboardPage } from './pages/app/DashboardPage'
@@ -21,7 +24,7 @@ import { LoginPage, RegisterPage, ResetPasswordPage } from './pages/public/AuthP
 import { NotFoundPage } from './pages/public/InfoPages'
 import { Navigate, matchPath, useRouter } from './router/Router'
 
-type Access = 'public' | 'guest' | 'user'
+type Access = 'public' | 'guest' | 'user' | 'admin'
 
 interface RouteDef {
   path: string
@@ -47,6 +50,9 @@ const ROUTES: RouteDef[] = [
   { path: '/panel/settings', access: 'user', render: () => <SettingsPage /> },
   { path: '/panel/support', access: 'user', render: () => <SupportPage /> },
 
+  { path: '/admin', access: 'admin', render: () => <AdminDashboardPage /> },
+  { path: '/admin/categories', access: 'admin', render: () => <AdminCategoriesPage /> },
+  { path: '/admin/currencies', access: 'admin', render: () => <AdminCurrenciesPage /> },
 ]
 
 export function App() {
@@ -81,7 +87,18 @@ export function App() {
       return <PublicLayout narrow>{route.render(params)}</PublicLayout>
     case 'user':
       if (!user) return <Navigate to={`/login?next=${encodeURIComponent(path + search)}`} />
+      if (user.role !== 'USER') return <Navigate to="/admin" />
       return <AppLayout variant="user">{route.render(params)}</AppLayout>
+    case 'admin':
+      if (!user) return <Navigate to={`/login?next=${encodeURIComponent(path + search)}`} />
+      if (user.role !== 'ADMIN') {
+        return (
+          <PublicLayout narrow>
+            <NotFoundPage />
+          </PublicLayout>
+        )
+      }
+      return <AppLayout variant="admin">{route.render(params)}</AppLayout>
     default:
       return <PublicLayout>{route.render(params)}</PublicLayout>
   }
