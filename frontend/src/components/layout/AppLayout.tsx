@@ -36,11 +36,15 @@ export const USER_NAV_BOTTOM: NavItem[] = [
 
 export const ADMIN_NAV: NavItem[] = [
   { to: '/admin', label: 'nav.admin.dashboard', icon: 'activity', exact: true },
+  { to: '/admin/users', label: 'nav.admin.users', icon: 'users' },
+  { to: '/admin/support', label: 'nav.admin.support', icon: 'message' },
   { to: '/admin/categories', label: 'nav.admin.categories', icon: 'tag' },
   { to: '/admin/currencies', label: 'nav.admin.currencies', icon: 'coins' },
+  { to: '/admin/logs', label: 'nav.admin.logs', icon: 'file' },
+  { to: '/admin/email', label: 'nav.admin.email', icon: 'mail' },
 ]
 
-export const ADMIN_NAV_BOTTOM: NavItem[] = []
+export const ADMIN_NAV_BOTTOM: NavItem[] = [{ to: '/admin/account', label: 'nav.admin.account', icon: 'key' }]
 
 function isActive(item: NavItem, path: string) {
   return item.exact ? path === item.to : path === item.to || path.startsWith(item.to + '/')
@@ -271,11 +275,9 @@ function UserMenu({ email, variant }: { email: string; variant: 'user' | 'admin'
             <span className="muted small">{variant === 'admin' ? t('nav.admin.loggedAs') : t('nav.loggedAs')}</span>
             <span className="masked-email-text">{email}</span>
           </div>
-          {variant === 'user' && (
-            <button type="button" className="menu-item" onClick={() => go('/panel/settings')}>
-              <Icon name="sliders" /> {t('nav.settings')}
-            </button>
-          )}
+          <button type="button" className="menu-item" onClick={() => go(variant === 'admin' ? '/admin/account' : '/panel/settings')}>
+            <Icon name={variant === 'admin' ? 'key' : 'sliders'} /> {variant === 'admin' ? t('nav.admin.account') : t('nav.settings')}
+          </button>
           <div className="menu-row">
             <ThemeSwitcher />
           </div>

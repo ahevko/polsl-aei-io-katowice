@@ -10,6 +10,9 @@ import { Spinner } from './components/ui/Primitives'
 import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage'
 import { AdminCurrenciesPage } from './pages/admin/AdminCurrenciesPage'
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage'
+import { AdminAccountPage, AdminEmailPage, AdminLogsPage } from './pages/admin/AdminMiscPages'
+import { AdminSupportPage } from './pages/admin/AdminSupportPage'
+import { AdminUsersPage } from './pages/admin/AdminUsersPage'
 import { AnalyticsPage } from './pages/app/AnalyticsPage'
 import { CalendarPage } from './pages/app/CalendarPage'
 import { DashboardPage } from './pages/app/DashboardPage'
@@ -51,8 +54,13 @@ const ROUTES: RouteDef[] = [
   { path: '/panel/support', access: 'user', render: () => <SupportPage /> },
 
   { path: '/admin', access: 'admin', render: () => <AdminDashboardPage /> },
+  { path: '/admin/users', access: 'admin', render: () => <AdminUsersPage /> },
+  { path: '/admin/support', access: 'admin', render: () => <AdminSupportPage /> },
   { path: '/admin/categories', access: 'admin', render: () => <AdminCategoriesPage /> },
   { path: '/admin/currencies', access: 'admin', render: () => <AdminCurrenciesPage /> },
+  { path: '/admin/logs', access: 'admin', render: () => <AdminLogsPage /> },
+  { path: '/admin/email', access: 'admin', render: () => <AdminEmailPage /> },
+  { path: '/admin/account', access: 'admin', render: () => <AdminAccountPage /> },
 ]
 
 export function App() {
