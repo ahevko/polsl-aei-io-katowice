@@ -225,7 +225,16 @@ const pl = {
     },
   },
   form: {
-    templates: { title: 'Popularne usługi', skip: 'Wpiszę ręcznie' },
+    templates: {
+      title: 'Popularne usługi',
+      skip: 'Wpiszę ręcznie',
+      back: 'Inna usługa',
+      pickPlan: 'Wybierz plan - kwotę i cykl uzupełnimy, możesz je jeszcze zmienić.',
+      otherPlan: 'Inny plan',
+      otherPlanHint: 'Kwotę wpiszesz sam',
+      search: 'Szukaj usługi',
+      none: 'Brak usługi o takiej nazwie - wpisz dane ręcznie.',
+    },
     name: 'Nazwa',
     namePlaceholder: 'np. Netflix Standard',
     amount: 'Kwota płatności',

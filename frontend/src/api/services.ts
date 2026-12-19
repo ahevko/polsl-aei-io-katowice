@@ -4,6 +4,7 @@ import type { HttpClient } from './httpClient'
 import type {
   AdminStats,
   AdminUser,
+  CatalogEntry,
   Category,
   CostSummary,
   CurrencyRate,
@@ -169,6 +170,10 @@ export class PersonalApi {
   }
   deleteType(id: string) {
     return this.http.delete(`/plan-types/${encodeURIComponent(id)}`)
+  }
+  /** Katalog popularnych usług (formularz subskrypcji). */
+  catalog() {
+    return this.http.get<CatalogEntry[]>('/catalog')
   }
 }
 

@@ -1,12 +1,12 @@
 // Formularz dodawania / edycji subskrypcji (UC "Dodaj subskrypcję",
 // "Edytuj subskrypcję", include: Przypisz kategorię, Wylicz datę następnej
-// płatności; extend: Udostępnij subskrypcję).
+// płatności; extend: Wybierz usługę z katalogu, Udostępnij subskrypcję).
 // Cała operacja mieści się na jednym ekranie (wymaganie WSS).
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError } from '../../api/httpClient'
 import { CYCLES } from '../../api/types'
-import type { PaymentPreview, PlanType, Subscription, SubscriptionInput } from '../../api/types'
+import type { CatalogEntry, CatalogPlan, PaymentPreview, PlanType, Subscription, SubscriptionInput } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { useDebounced } from '../../hooks/useResource'
 import { useDictionaries } from '../../hooks/useDictionaries'
@@ -16,8 +16,7 @@ import { todayISO } from '../../lib/format'
 import { Icon } from '../ui/Icon'
 import { MoneyInput } from '../ui/Inputs'
 import { Field, Segmented, ServiceAvatar, cssVars } from '../ui/Primitives'
-import { SERVICE_TEMPLATES } from './templates'
-import type { ServiceTemplate } from './templates'
+import { CatalogPicker, catalogPrice } from './CatalogPicker'
 import { SharingEditor, initialSharing, parsePercent } from './Sharing'
 import type { SharingState } from './Sharing'
 
@@ -51,6 +50,7 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
   const [showTemplates, setShowTemplates] = useState(!src)
   const [typeName, setTypeName] = useState(src?.typeName ?? '')
   const [types, setTypes] = useState<PlanType[]>([])
+  const [catalog, setCatalog] = useState<CatalogEntry[]>([])
   // podział kosztów edytuje tylko właściciel (kopia zaczyna bez uczestników)
   const isOwner = !initial || initial.role === 'OWNER'
   const [sharing, setSharing] = useState<SharingState>(() => initialSharing(copyOf ? undefined : initial, i18n.lang))
@@ -58,6 +58,7 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
   useEffect(() => {
     let alive = true
     api.personal.types().then((x) => alive && setTypes(x)).catch(() => undefined)
+    if (!src) api.personal.catalog().then((x) => alive && setCatalog(x)).catch(() => undefined)
     return () => {
       alive = false
     }
@@ -90,13 +91,21 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey, isPast])
 
-  const applyTemplate = (tpl: ServiceTemplate) => {
-    setName(tpl.name)
-    setCycle(tpl.cycle)
-    setUrl(tpl.url)
-    if (categories.some((c) => c.id === tpl.category)) setCategoryIds([tpl.category])
+  const applyCatalog = (entry: CatalogEntry, plan: CatalogPlan | null) => {
+    setName(entry.name)
+    setUrl(entry.website)
+    if (categories.some((c) => c.id === entry.categoryId)) setCategoryIds([entry.categoryId])
+    if (plan) {
+      setTypeName(plan.name)
+      setCycle(plan.cycle)
+      const price = catalogPrice(plan, currency) ?? catalogPrice(plan, baseCurrency)
+      if (price && currencyOptions.includes(price.currency)) {
+        setAmount(price.amount)
+        setCurrency(price.currency)
+      }
+    }
     setShowTemplates(false)
-    window.setTimeout(() => document.getElementById('sub-amount')?.focus(), 0)
+    window.setTimeout(() => document.getElementById(plan ? 'sub-date' : 'sub-type')?.focus(), 0)
   }
 
   const sharingInput = () => {
@@ -153,24 +162,7 @@ export function SubscriptionForm({ initial, copyOf, baseCurrency, onSubmit, onCa
         </div>
       )}
 
-      {showTemplates && (
-        <section className="templates" aria-labelledby="tpl-title">
-          <div className="templates-head">
-            <h2 id="tpl-title">{t('form.templates.title')}</h2>
-            <button type="button" className="link-btn" onClick={() => setShowTemplates(false)}>
-              {t('form.templates.skip')}
-            </button>
-          </div>
-          <div className="template-grid">
-            {SERVICE_TEMPLATES.map((tpl) => (
-              <button key={tpl.name} type="button" className="template" onClick={() => applyTemplate(tpl)}>
-                <ServiceAvatar name={tpl.name} size={28} />
-                <span>{tpl.name}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
+      {showTemplates && catalog.length > 0 && <CatalogPicker entries={catalog} currency={currency} onPick={applyCatalog} onSkip={() => setShowTemplates(false)} />}
 
       <div className="form-grid">
         <Field label={t('form.name')} error={fe('name')} className="span-2">
